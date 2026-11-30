@@ -1,0 +1,63 @@
+:root {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #e8e9eb;
+  background: #101214;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --muted: #899098;
+  --border: #292e33;
+  --surface: #171a1d;
+}
+
+* { box-sizing: border-box; }
+
+body { min-width: 320px; min-height: 100vh; margin: 0; }
+button { font: inherit; }
+
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.site-header { height: 72px; padding: 0 clamp(1.25rem, 5vw, 4.5rem); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.brand { display: inline-flex; align-items: center; gap: 0.7rem; color: #f3f4f5; text-decoration: none; font-family: 'Segoe UI', system-ui, sans-serif; font-size: 1rem; font-weight: 700; letter-spacing: -0.03em; }
+.brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid #414a50; border-radius: 8px; color: #c2d0c8; font-size: 0.9rem; }
+.header-note, .eyebrow { color: var(--muted); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.main-content { width: min(100% - 3rem, 880px); margin: 0 auto; padding: clamp(3.5rem, 11vh, 7rem) 0 3rem; flex: 1; }
+.intro { margin-bottom: 3.25rem; }
+.eyebrow { margin: 0 0 0.8rem; }
+h1, h2 { font-family: 'Segoe UI', system-ui, sans-serif; }
+h1 { margin: 0; color: #f2f3f4; font-size: clamp(2rem, 5vw, 3rem); font-weight: 500; letter-spacing: -0.055em; line-height: 1.15; }
+.lede { margin: 0.85rem 0 0; color: #a0a6ac; font-size: 1rem; }
+.status-panel { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.panel-heading, .panel-footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.35rem 1.5rem; }
+.panel-heading { border-bottom: 1px solid var(--border); }
+.panel-heading .eyebrow { margin-bottom: 0.35rem; }
+h2 { margin: 0; color: #e6e8e9; font-size: 1.05rem; font-weight: 600; letter-spacing: -0.025em; }
+.status-pill { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.42rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; color: #b4bbc0; font-size: 0.76rem; white-space: nowrap; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #889198; }
+.status-pill.connected { border-color: #2e4b3b; color: #a7d1b5; }
+.status-pill.connected .status-dot { background: #60ad7c; }
+.status-pill.disconnected { border-color: #563637; color: #e0aaaa; }
+.status-pill.disconnected .status-dot { background: #c96b6b; }
+.status-details { min-height: 100px; padding: 1.25rem 1.5rem; }
+.status-details p { margin: 0 0 0.7rem; color: #b6bbc0; font-size: 0.9rem; line-height: 1.6; }
+.status-details code { color: #79828a; font-size: 0.77rem; }
+.panel-footer { border-top: 1px solid var(--border); background: #141719; }
+.connection-note { color: #777f86; font-size: 0.78rem; }
+.panel-footer button { min-height: 36px; padding: 0.45rem 0.85rem; border: 1px solid #394148; border-radius: 7px; background: #202529; color: #e2e6e8; cursor: pointer; font-size: 0.8rem; font-weight: 500; transition: background-color 140ms ease, border-color 140ms ease; }
+.panel-footer button:hover:not(:disabled) { border-color: #58636b; background: #272e33; }
+.panel-footer button:focus-visible { outline: 2px solid #8da99a; outline-offset: 2px; }
+.panel-footer button:disabled { cursor: wait; opacity: 0.65; }
+.workspace-note { margin: 1.15rem 0 0; color: #717981; font-size: 0.78rem; }
+.site-footer { padding: 1.25rem clamp(1.25rem, 5vw, 4.5rem); border-top: 1px solid var(--border); color: #707880; font-size: 0.75rem; }
+.site-footer span { padding: 0 0.35rem; color: #454d53; }
+
+@media (max-width: 560px) {
+  .main-content { width: min(100% - 2rem, 880px); padding-top: 3.5rem; }
+  .panel-heading, .panel-footer { align-items: flex-start; padding-inline: 1rem; }
+  .panel-heading { flex-direction: column; }
+  .panel-footer { flex-direction: column; }
+  .header-note { font-size: 0.6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,55 @@
+# Dependencies
+node_modules/
+
+# Python environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Build outputs
+dist/
+dist-ssr/
+build/
+*.egg-info/
+*.tsbuildinfo
+
+# Test and coverage artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage/
+*.cover
+.hypothesis/
+
+# Local environment and machine-specific files
+.env
+.env.*
+!.env.example
+*.local
+
+# Generated datasets. Keep the directory markers.
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Generated research output. Notebooks, scripts, and notes stay tracked.
+research/**/output/
+research/**/outputs/
+research/**/artifacts/
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo
