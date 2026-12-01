@@ -4,7 +4,7 @@
 
 ## Backend, API, and HTTP
 
-The **backend** is the program that receives requests from clients and returns data or results. An **API** is the agreed interface for those requests. Quant Lab's API currently has one endpoint: `GET /health`.
+The **backend** is the program that receives requests from clients and returns data or results. An **API** is the agreed interface for those requests. Quant Lab exposes `GET /health` and market data endpoints for explicit import and local reads.
 
 **HTTP** is the request/response protocol used by browsers and web servers. `GET` asks to read a resource. A response includes a status code (for example, `200` means success) and a body. Quant Lab sends JSON in that body. **REST** is a set of common conventions for modeling HTTP APIs around resources and methods; this small project follows a simple HTTP route, but does not yet implement a broader REST resource model.
 
@@ -18,11 +18,11 @@ That file declares `HealthResponse`, a Pydantic model with `status` and `service
 {"status":"ok","service":"quant-lab-api"}
 ```
 
-**Pydantic is used today** for this response model. It is not yet used for a financial input model because no financial endpoints exist.
+**Pydantic is used** for the health response and market data request, instrument, and candle models.
 
 ## Application entry point and server
 
-`backend/src/backend/main.py` creates the FastAPI application, gives it the title `Quant Lab API`, and includes the health router. It is intentionally small: route behavior lives in the route module.
+`backend/src/backend/main.py` creates the FastAPI application, gives it the title `Quant Lab API`, and includes the health and market data routers. Route behavior lives in focused route modules.
 
 FastAPI and **Uvicorn** have different jobs. FastAPI defines what the application should do when requests arrive. Uvicorn is the ASGI server that listens on a network address, accepts HTTP connections, and passes requests to the FastAPI application. The command `uv run uvicorn backend.main:app ...` tells Uvicorn to import the `app` object from `backend.main` and serve it.
 
@@ -32,16 +32,16 @@ Python code lives in `backend/src/backend/`, with `__init__.py` marking the pack
 
 ## Project configuration and environment
 
-`backend/pyproject.toml` is the Python project configuration. It declares Python 3.12+, runtime dependencies (FastAPI, Pydantic, Uvicorn), development tools (Pytest, HTTPX, Ruff), and tool settings. `backend/uv.lock` records exact resolved package versions and hashes so `uv sync` can reproduce the environment.
+`backend/pyproject.toml` is the Python project configuration. It declares Python 3.12+, runtime dependencies (FastAPI, Pydantic, Uvicorn, yfinance), development tools (Pytest, HTTPX, Ruff), and tool settings. SQLite comes from Python's standard library. `backend/uv.lock` records exact resolved package versions and hashes so `uv sync` can reproduce the environment.
 
 `uv` creates the project's virtual environment, normally `backend/.venv`, and runs commands inside it. A **virtual environment** isolates this project's Python packages from system Python and other projects.
 
 ## Tests
 
-`backend/tests/test_health.py` uses FastAPI's `TestClient` to send an in-process GET request to the app. It checks the HTTP status and exact JSON contract. This test does not start a separate Uvicorn process. Run it from `backend/` with `uv run pytest`.
+Backend tests send in-process requests to the app and check HTTP contracts. Data tests use a temporary SQLite file and a provider stub; they do not start Uvicorn or make a market-data request. Run them from `backend/` with `uv run pytest`.
 
 Ruff checks Python style and common errors (`uv run ruff check .`); `uv run ruff format --check .` checks that files match Ruff's formatting. See [development environment](05-development-environment.md) for the command list.
 
 ## Adding an endpoint
 
-For a new API capability, create a focused route module under `backend/src/backend/api/routes/`, define request/response models when data has a contract, and add its router to `main.py`. Add a test for the observable HTTP behavior. Keep calculations in tested Python code; do not delegate financial calculations or order decisions to an LLM. No data, strategy, or order endpoint exists today.
+For a new API capability, create a focused route module under `backend/src/backend/api/routes/`, define request/response models when data has a contract, and add its router to `main.py`. Market data logic lives behind the provider contract and SQLite store in `backend/src/backend/data/`. Add tests for observable HTTP behavior. Keep calculations in tested Python code; do not delegate financial calculations or order decisions to an LLM. No strategy or order endpoint exists.

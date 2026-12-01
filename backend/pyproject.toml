@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "pydantic>=2.14.4",
     "uvicorn[standard]>=0.55.0",
+    "yfinance>=0.2.66,<1.0",
 ]
 
 [build-system]

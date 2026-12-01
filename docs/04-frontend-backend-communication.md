@@ -48,6 +48,19 @@ The frontend uses `/api/health`, not a hardcoded backend host, so the browser ca
 
 The UI currently displays the local backend address as status context, but the request itself uses `/api/health`.
 
+## Explicit market data flow
+
+The market data form sends `POST /api/data/import` only after the user submits a
+symbol, asset type, and inclusive date range. Vite removes `/api` and forwards the
+request to FastAPI. The route calls the selected `MarketDataProvider`, validates
+and normalizes the returned candles, and upserts them into local SQLite. The
+frontend then reads the instrument list and selected symbol's stored daily candles
+through `GET /api/data/instruments` and `GET /api/data/candles`. Loading the page
+or reading those endpoints never triggers a provider request.
+
+See [the market data guide](08-market-data.md) for request and response examples,
+validation, persistence, and provider limitations.
+
 ## Development proxy versus production
 
 The proxy in `vite.config.ts` is a **development server feature**. It maps `/api/*` to the local FastAPI process and strips the `/api` prefix. It does not configure a production web server, reverse proxy, deployment platform, TLS, authentication, or public hostname. If the app is deployed later, production hosting must explicitly route API requests to the backend. No production hosting is configured now.

@@ -2,11 +2,11 @@
 
 Quant Lab is a local learning and research foundation for quantitative finance. It is being built in small stages so the owner can understand the software and research methods before adding financial features.
 
-It is **not a trading system**. It does not ingest market data, calculate strategies, connect to a broker, or place orders.
+It is **not a trading system**. It can import and display historical market data locally. It does not calculate strategies, connect to a broker, or place orders.
 
 ## Objectives
 
-Planned long-term work includes market data ingestion and validation, a scanner, strategy research, a backtesting engine, paper trading, risk management, research assistance, and a personal dashboard. These are goals, not features available today. See [the project overview](docs/01-project-overview.md) for the staged plan.
+Planned long-term work includes broader market data ingestion, a scanner, strategy research, a backtesting engine, paper trading, risk management, research assistance, and a personal dashboard. See [the project overview](docs/01-project-overview.md) for the staged plan.
 
 ## Current status
 
@@ -15,9 +15,12 @@ Implemented today:
 - A React and TypeScript page that checks whether the local API is reachable and lets the user retry.
 - A FastAPI `GET /health` endpoint returning `{"status":"ok","service":"quant-lab-api"}`.
 - A Vite **development-only** proxy connecting the browser request to the local API.
-- A Pytest test for the health endpoint and Ruff configuration for Python checks.
+- Explicit historical daily OHLCV imports through the `yfinance` adapter, with validation and local SQLite storage.
+- API endpoints to list stored instruments and candles; imports are never started in the background.
+- A basic frontend form to import a requested symbol/date range and inspect stored candles.
+- Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 
-Not implemented: market data, research calculations, persistence, authentication, broker integration, trading, or frontend automated tests.
+Not implemented: intraday imports, research calculations, authentication, broker integration, trading, or frontend automated tests.
 
 ## Technology
 
@@ -28,10 +31,13 @@ Not implemented: market data, research calculations, persistence, authentication
 | Vite | Runs the frontend development server and creates its production bundle. |
 | Python 3.12+ | Backend language. |
 | FastAPI | Defines the HTTP API and its routes. |
-| Pydantic | Describes and validates the backend health response model. |
+| Pydantic | Describes and validates API and market data models. |
 | Uvicorn | Runs the FastAPI application as an HTTP server. |
 | uv | Creates the Python environment and installs locked dependencies. |
+| yfinance | Retrieves historical market data from Yahoo Finance's publicly available APIs for personal research. |
+| SQLite | Stores instrument metadata and normalized candles in a local database file. |
 | pnpm | Installs the frontend dependencies from its lockfile. |
+| concurrently | Starts both local applications from the root command and coordinates their logs and shutdown. |
 | Pytest / Ruff | Run backend tests / lint and formatting checks. |
 | Git | Tracks source and documentation changes. |
 
@@ -39,13 +45,15 @@ For explanations of the pieces and vocabulary, start with the [documentation ind
 
 ## Architecture
 
-The frontend and backend are separate applications that communicate over HTTP. `frontend/src/api/health.ts` owns the browser request and response checks. During development, Vite forwards `/api/health` to the backend as `/health`. FastAPI returns JSON, and React displays the result. See [frontend/backend communication](docs/04-frontend-backend-communication.md).
+The frontend and backend are separate applications that communicate over HTTP. Frontend API clients own browser requests and response checks. During development, Vite forwards `/api/*` to FastAPI. The market data route calls a provider adapter, validates normalized candles, and stores them locally in SQLite. See [frontend/backend communication](docs/04-frontend-backend-communication.md) and [the market data guide](docs/08-market-data.md).
 
-The project starts locally without a cloud service or paid external API. It does use installed Python and Node packages. Production hosting has not been configured; the Vite proxy is only for development.
+The project starts locally without a cloud service or paid external API. An explicit historical import contacts Yahoo Finance through the `yfinance` library; review its personal-use disclaimer and Yahoo's current terms before using downloaded data. Market data is stored in the local SQLite database. Production hosting has not been configured; the Vite proxy is only for development.
 
 ## Repository structure
 
 ```text
+package.json             root development command for both applications
+pnpm-lock.yaml           exact root process-runner dependency
 frontend/
   src/                  React application, API client, and CSS
   package.json          scripts and direct Node dependencies
@@ -55,6 +63,7 @@ backend/
   tests/                backend tests
   pyproject.toml        Python requirements and tool configuration
   uv.lock               exact resolved Python dependency graph
+data/                   local SQLite database (contents ignored by Git)
 data/raw/               local raw inputs (contents ignored by Git)
 data/processed/         local derived data (contents ignored by Git)
 research/               future scripts, notes, and experiments
@@ -74,48 +83,72 @@ On Windows, using Ubuntu in WSL2 is one workable way to run these local developm
 
 ## Install from a fresh checkout
 
-Run each command from the repository root unless it changes directory:
+Prerequisites are Python 3.12+, `uv`, Node.js 20.19+ (or 22.12+), pnpm, and a
+browser. These versions support the backend and the Vite version in the frontend
+lockfile. WSL2 Ubuntu is supported.
+
+Run the installs from the repository root:
 
 ```bash
-cd backend
-uv sync
-cd ../frontend
 pnpm install --frozen-lockfile
+cd backend && uv sync --locked
+cd ../frontend && pnpm install --frozen-lockfile
 ```
 
-`uv sync` creates or updates `backend/.venv` from `pyproject.toml` and `uv.lock`. `pnpm install --frozen-lockfile` installs the exact dependency graph recorded in `pnpm-lock.yaml`.
+The root install provides the process runner. The frontend and backend installs
+use their existing manifests and lockfiles; `uv sync --locked` creates
+`backend/.venv` without changing `uv.lock`.
 
 ## Start the applications
 
-Open two terminals. Start the backend in the first:
+From the project root, start the FastAPI backend and Vite frontend together:
 
 ```bash
-cd backend
-uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-Start the frontend in the second:
-
-```bash
-cd frontend
 pnpm dev
 ```
+
+Both services' logs appear in the terminal with process labels. Press **Ctrl+C**
+once to stop both processes. The individual app commands remain available from
+`backend/` and `frontend/` when running a single service.
+
+The frontend is normally at `http://localhost:5173`. The backend is at
+`http://127.0.0.1:8000`; its health endpoint is `http://127.0.0.1:8000/health`.
+
+## Market data
+
+Use **Daily market history** in the frontend to explicitly import a symbol and
+date range, then select an instrument to inspect its stored candles. The API
+equivalent is a manual request to `POST /data/import`, for example:
+
+```bash
+curl -X POST http://127.0.0.1:8000/data/import \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"AAPL","asset_type":"stock","interval":"1d","start":"2024-01-01","end":"2024-01-31"}'
+```
+
+Read the locally stored data with `GET /data/instruments` and
+`GET /data/candles?symbol=AAPL&interval=1d`. The default SQLite database is
+`data/market_data.sqlite`; set `QUANT_LAB_DATABASE_PATH` to choose another local
+file. Imports never run automatically. See [the market data guide](docs/08-market-data.md)
+for response examples, validation rules, provider limitations, and data-use terms.
 
 Open the local URL printed by Vite, normally `http://localhost:5173`. Both servers must be running for the API status to show as connected. The direct backend health URL is `http://127.0.0.1:8000/health`.
 
 ## Checks
 
-Backend commands, from `backend/`:
+Backend commands, from the project root:
 
 ```bash
+cd backend
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 ```
 
-Frontend commands, from `frontend/`:
+Frontend commands, from the project root:
 
 ```bash
+cd frontend
 pnpm lint
 pnpm build
 ```
@@ -131,7 +164,8 @@ The frontend has linting and a TypeScript-plus-Vite build; it does not currently
 - [Development environment](docs/05-development-environment.md)
 - [Git and GitHub](docs/06-git-and-github.md)
 - [Glossary](docs/07-glossary.md)
+- [Market data layer](docs/08-market-data.md)
 
 ## Security and development limits
 
-The app currently binds the backend to loopback (`127.0.0.1`) for local development and has no authentication. Do not expose it to an untrusted network. No real capital, leverage, or live execution is part of development. Future financial calculations must live in tested project code; an LLM must not calculate or execute trades. Research code must guard against look-ahead bias, data leakage, survivorship bias, and overfitting. Do not add paid services, external APIs, or cloud infrastructure without explicit approval.
+The app currently binds the backend to loopback (`127.0.0.1`) for local development and has no authentication. Do not expose it to an untrusted network. The data importer contacts Yahoo only when explicitly requested. Downloaded data remains local and must not be redistributed; review Yahoo's terms. No real capital, leverage, or live execution is part of development. Future financial calculations must live in tested project code; an LLM must not calculate or execute trades. Research code must guard against look-ahead bias, data leakage, survivorship bias, and overfitting. Do not add paid services, cloud services, or subscriptions without explicit approval.

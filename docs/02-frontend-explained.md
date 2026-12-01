@@ -4,7 +4,7 @@
 
 ## What the frontend tools do
 
-The **frontend** is the part that runs in the user's browser. **React** builds the page from components: reusable functions that describe what should appear. `App` in `frontend/src/App.tsx` is the main component. It currently contains the page header, workspace introduction, API status panel, retry button, and footer.
+The **frontend** is the part that runs in the user's browser. **React** builds the page from components: reusable functions that describe what should appear. `App` in `frontend/src/App.tsx` is the main component. It contains the page header, workspace introduction, API status panel, daily market history import form, stored-candle table, retry button, and footer.
 
 **TypeScript** is JavaScript with static type checking. A type can describe the exact fields expected from an API, so mistakes can be found while building instead of only after opening the page. For example, `HealthResponse` in `frontend/src/api/health.ts` says that `status` is `'ok'` and `service` is `'quant-lab-api'`.
 
@@ -35,7 +35,7 @@ The effect creates an `AbortController` and passes its signal to the client. Its
 
 ## Why the API client is separate
 
-`frontend/src/api/health.ts` keeps network details out of the UI. `fetchHealth` makes the request, checks the HTTP status, parses JSON as `unknown`, and validates the expected fields before returning a typed value. It converts network and invalid-response failures into useful errors. A component can focus on displaying state rather than repeating fetch and validation logic.
+`frontend/src/api/health.ts` and `frontend/src/api/market-data.ts` keep network details out of the UI. The market data client validates response shapes before returning typed instruments and candles. A component can focus on displaying state rather than repeating fetch and response checks.
 
 Simplified example based on the existing flow:
 
@@ -56,7 +56,7 @@ fetchHealth(controller.signal)
 
 `frontend/package.json` lists direct frontend dependencies and scripts such as `dev`, `lint`, and `build`. `frontend/pnpm-lock.yaml` records the exact resolved dependency graph. Keeping the lockfile makes installs more consistent across machines. Run `pnpm install --frozen-lockfile` from `frontend/` to install without rewriting it.
 
-There is no frontend component library, router, global state library, or automated frontend test framework configured.
+There is no frontend component library, router, global state library, or automated frontend test framework configured. The market data section offers an explicit import form and a table of locally stored daily candles.
 
 ## Adding a component
 

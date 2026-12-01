@@ -13,18 +13,18 @@ The project is built in phases: first establish a dependable local application a
 ```mermaid
 flowchart LR
     Browser[Browser / React UI] -->|HTTP API| API[FastAPI service]
-    API -->|future validated inputs| Data[(future local data store)]
+    API -->|validated candles| Data[(local SQLite store)]
     Data --> Research[future research and backtesting code]
     Research --> UI[future research results for the UI]
 ```
 
-The diagram shows intended future pieces. Only the browser UI, FastAPI service, and their health check exist now. There is no data store or research engine yet.
+The diagram shows the current browser UI, FastAPI service, and SQLite market data store alongside future research components. Only daily OHLCV retrieval is implemented; there is no research engine yet.
 
 ## What each part is for
 
 - **Frontend:** the browser interface. React renders it; TypeScript describes and checks its data; Vite serves it during development.
 - **Backend:** the HTTP service in `backend/src/backend/`. FastAPI defines routes such as `/health`; Uvicorn runs the service.
-- **Data storage:** a future place for source and derived datasets. `data/raw/` and `data/processed/` currently contain only `.gitkeep` markers. They are not databases or ingestion pipelines.
+- **Data storage:** local SQLite persistence for instrument metadata and normalized candles. Generated database files remain ignored by Git.
 - **Research engine:** future Python code for validating observations, testing hypotheses, and measuring results. `research/` and `strategies/` are currently empty placeholders, not working engines.
 
 Keeping the frontend and backend separate makes the HTTP contract explicit. The browser does not import Python code, and the backend does not depend on React. See [communication details](04-frontend-backend-communication.md).
@@ -34,8 +34,8 @@ Keeping the frontend and backend separate makes the HTTP contract explicit. The 
 | Area | Exists today | Planned work |
 | --- | --- | --- |
 | User interface | Dark status page with loading, connected, disconnected, and retry states | Personal research dashboard when useful modules exist |
-| API | `GET /health` returns a small JSON response | Data and research endpoints, each with tests and clear contracts |
-| Data | Empty raw and processed directory markers; Git ignores generated contents | Free/local data sources, validation, provenance, and storage decisions |
+| API | Health endpoint; explicit import and read endpoints for market data | Research endpoints, each with tests and clear contracts |
+| Data | Explicit yfinance daily OHLCV import; validated, idempotent local SQLite storage | Intraday ingestion, source comparison, and larger-scale research data |
 | Research | No calculations or strategies | Reproducible research and backtesting with bias controls |
 | Execution | No broker connection or order logic | Paper-only exploration would require explicit design and risk controls |
 

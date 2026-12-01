@@ -50,6 +50,36 @@ h2 { margin: 0; color: #e6e8e9; font-size: 1.05rem; font-weight: 600; letter-spa
 .site-footer { padding: 1.25rem clamp(1.25rem, 5vw, 4.5rem); border-top: 1px solid var(--border); color: #707880; font-size: 0.75rem; }
 .site-footer span { padding: 0 0.35rem; color: #454d53; }
 
+.market-data-section { margin-top: 2rem; padding: 1.5rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.data-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.data-section-heading .eyebrow { margin-bottom: 0.35rem; }
+.data-count { color: var(--muted); font-size: 0.78rem; }
+.import-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 0.75rem; padding: 1rem; border: 1px solid var(--border); border-radius: 8px; background: #141719; }
+.import-form label, .instrument-picker { display: grid; gap: 0.4rem; color: #a0a6ac; font-size: 0.76rem; }
+.import-form input, .instrument-picker select { min-width: 0; height: 38px; padding: 0 0.65rem; border: 1px solid #343b41; border-radius: 6px; color: #e8e9eb; background: #101214; font: inherit; color-scheme: dark; }
+.import-form button { min-height: 38px; white-space: nowrap; }
+.import-form button:disabled { cursor: wait; opacity: 0.65; }
+.data-message, .data-error { margin: 0.8rem 0 0; color: #a7d1b5; font-size: 0.8rem; }
+.data-error { color: #e0aaaa; }
+.instrument-picker { max-width: 320px; margin: 1.25rem 0; }
+.table-scroll { overflow-x: auto; margin-top: 1rem; }
+.candle-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.candle-table th, .candle-table td { padding: 0.7rem 0.65rem; border-bottom: 1px solid var(--border); text-align: right; font-size: 0.78rem; }
+.candle-table th { color: var(--muted); font-weight: 600; }
+.candle-table td { color: #c9cdd0; }
+.candle-table th:first-child, .candle-table td:first-child, .candle-table th:last-child, .candle-table td:last-child { text-align: left; }
+.empty-data { margin: 1rem 0 0; color: var(--muted); font-size: 0.85rem; }
+
+@media (max-width: 760px) {
+  .import-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .import-form button { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) {
+  .market-data-section { padding: 1rem; }
+  .import-form { grid-template-columns: 1fr; }
+  .import-form button { grid-column: auto; }
+}
+
 @media (max-width: 560px) {
   .main-content { width: min(100% - 2rem, 880px); padding-top: 3.5rem; }
   .panel-heading, .panel-footer { align-items: flex-start; padding-inline: 1rem; }

@@ -1,12 +1,22 @@
 # Quant Lab frontend
 
-The frontend is a React + TypeScript application served and built with Vite. Its current interface shows whether the local FastAPI backend is reachable. It includes loading, connected, disconnected, and retry states; it is not a trading dashboard and has no charts, market data, or strategy widgets.
+The frontend is a React + TypeScript application served and built with Vite. It shows whether the local FastAPI backend is reachable and includes a small daily market history view. It is not a trading dashboard and has no charts or strategy tools.
 
 ## Backend status check
 
 `src/api/health.ts` sends `GET /api/health` and checks the HTTP status and required JSON fields. `src/App.tsx` displays the result. While running in development, Vite proxies `/api/*` to `http://127.0.0.1:8000` and removes the `/api` prefix, so the backend receives `GET /health`.
 
 This proxy is a Vite development-server setting only. Production hosting and API routing have not been configured. Both the Vite server and the backend must be running for the interface to show a healthy connection.
+
+## Daily market history
+
+The page can explicitly request a daily history import for a symbol and date
+range. The form submits `POST /api/data/import`; it does not run automatically.
+Stored instruments and candles are read through `/api/data/instruments` and
+`/api/data/candles`. The frontend displays only data returned by the local API.
+The backend contacts Yahoo Finance on an import request and stores validated
+data locally. Review the [market data guide](../docs/08-market-data.md) for
+provider and data-use limitations.
 
 ## Commands
 
@@ -33,7 +43,7 @@ The build runs the TypeScript project checks before Vite creates the bundle. No 
 
 ## Planned work
 
-Market data views, scanner results, portfolio displays, strategy tools, charts, and other research UI are not implemented. The UI should grow alongside real, tested backend and research capabilities rather than displaying fabricated data.
+Intraday imports, scanner results, portfolio displays, strategy tools, and charts are not implemented. The UI should grow alongside real, tested backend and research capabilities rather than displaying fabricated data.
 
 ## Learn more
 

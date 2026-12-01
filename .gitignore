@@ -37,6 +37,8 @@ coverage/
 *.local
 
 # Generated datasets. Keep the directory markers.
+data/*.sqlite
+data/*.sqlite-*
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*

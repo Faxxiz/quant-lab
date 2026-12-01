@@ -1,12 +1,26 @@
 # Quant Lab backend
 
-The backend is a local Python 3.12+ service built with FastAPI. Its current API has one implemented endpoint: `GET /health`, which returns:
+The backend is a local Python 3.12+ service built with FastAPI. It exposes a health endpoint and local market data endpoints. `GET /health` returns:
 
 ```json
 {"status":"ok","service":"quant-lab-api"}
 ```
 
-FastAPI defines the application and route; Uvicorn runs the HTTP server. There is no database, market data integration, authentication, financial calculation, broker connection, or order execution. Data and research endpoints are future work.
+FastAPI defines the application and routes; Uvicorn runs the HTTP server. There is no authentication, financial strategy, broker connection, or order execution.
+
+## Market data
+
+The market data layer uses a provider interface with an initial `yfinance`
+adapter, validates historical daily OHLCV rows, and stores them in SQLite. An
+import runs only after an explicit `POST /data/import` request. Data can be read
+with `GET /data/instruments` and `GET /data/candles`. The default SQLite file is
+`../data/market_data.sqlite` from the repository root; set
+`QUANT_LAB_DATABASE_PATH` to choose another local path. Imports are idempotent.
+
+Yahoo's public API availability and limits can change. `yfinance` states it is
+intended for personal research and education; Yahoo's terms govern downloaded
+data and restrict redistribution and some database/feed uses. Read the
+[market data guide](../docs/08-market-data.md) before importing data.
 
 ## Commands
 
@@ -30,7 +44,10 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The health test uses FastAPI's in-process test client and checks both the HTTP status and response JSON. Ruff checks Python lint rules and formatting.
+Tests use temporary databases and provider stubs; they do not make market data
+requests.
+
+The health test uses `httpx.AsyncClient` with `ASGITransport` to send an in-process request to the FastAPI app; it checks the HTTP status and response JSON without starting Uvicorn. Ruff checks Python lint rules and formatting.
 
 ## Learn more
 

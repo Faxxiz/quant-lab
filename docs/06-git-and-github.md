@@ -21,7 +21,7 @@ The root `.gitignore` excludes local or reproducible artifacts: virtual environm
 
 The Python `uv.lock` and frontend `pnpm-lock.yaml` should be tracked. Project manifests declare direct dependency requirements; lockfiles record the resolved dependency versions and integrity data so collaborators can install a consistent set. Do not hand-edit or casually remove them.
 
-Raw and processed market data are excluded because they may be large, licensed, private, or reproducible from an approved source. The repository currently contains only directory markers, not market data.
+The SQLite database and raw/processed dataset contents are excluded because market data may be large, licensed, private, or reproducible from an approved source. The repository tracks only empty directory markers, not downloaded market data.
 
 ## A safe daily workflow
 

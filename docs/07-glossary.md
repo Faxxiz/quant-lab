@@ -8,6 +8,7 @@
 | Backend | The server-side program that handles requests and returns data. | The FastAPI application under `backend/src/backend/`. |
 | Branch | A named line of Git development. | `git switch -c docs/knowledge-transfer` creates a new branch. |
 | Build | Turning source files into output ready to serve. | `pnpm build` type-checks TypeScript and bundles the frontend. |
+| Candle | A time-bucketed record describing an instrument's market prices and volume. | A daily candle stores a session date, OHLCV values, and source. |
 | CORS | A browser security rule controlling requests between different web origins. | The local frontend uses Vite proxying, so this setup does not need a backend CORS rule. |
 | Commit | A recorded Git snapshot of staged changes. | A commit might record the new learning documentation. |
 | Component | A reusable React function that describes a piece of the page. | `App` is the main component. |
@@ -18,6 +19,7 @@
 | Git repository | A directory whose versions and changes are tracked by Git. | The Quant Lab project root. |
 | HTTP | The protocol browsers and servers use to exchange requests and responses. | The browser sends `GET /api/health`. |
 | JSON | A text format for structured data using objects, arrays, strings, and numbers. | `{"status":"ok","service":"quant-lab-api"}`. |
+| OHLCV | Open, high, low, close, and volume fields for a market period. | The daily candles returned by the market data API use this shape. |
 | Linter | A tool that flags suspicious or inconsistent code. | ESLint checks the TypeScript frontend; Ruff checks Python. |
 | Lockfile | A record of resolved dependency versions for repeatable installs. | `pnpm-lock.yaml` and `uv.lock`. |
 | Package | A named collection of code that can be imported or installed. | `backend` is the Python application package; FastAPI is an installed package. |
