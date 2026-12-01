@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently --no-color --kill-others --names backend,frontend \"cd backend && uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000\" \"pnpm --dir frontend dev\""
+    "dev": "concurrently --no-color --kill-others --names backend,frontend \"cd backend && uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000\" \"pnpm --dir frontend dev\"",
+    "prepare": "husky"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1"
   }
 }

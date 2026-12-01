@@ -25,7 +25,7 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [importMessage, setImportMessage] = useState("");
   const [symbolInput, setSymbolInput] = useState("");
-  const [assetType, setAssetType] = useState<Instrument['asset_type']>('stock');
+  const [assetType, setAssetType] = useState<Instrument["asset_type"]>("stock");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
@@ -220,7 +220,7 @@ function App() {
               <select
                 value={assetType}
                 onChange={(event) =>
-                  setAssetType(event.target.value as Instrument['asset_type'])
+                  setAssetType(event.target.value as Instrument["asset_type"])
                 }
               >
                 <option value="stock">Stock</option>
@@ -302,18 +302,18 @@ function App() {
                   {candles
                     .filter((candle) => candle.symbol === selectedSymbol)
                     .map((candle) => (
-                    <tr
-                      key={`${candle.symbol}-${candle.interval}-${candle.session_date}`}
-                    >
-                      <td>{candle.session_date ?? candle.timestamp_utc}</td>
-                      <td>{candle.open.toLocaleString()}</td>
-                      <td>{candle.high.toLocaleString()}</td>
-                      <td>{candle.low.toLocaleString()}</td>
-                      <td>{candle.close.toLocaleString()}</td>
-                      <td>{candle.volume?.toLocaleString() ?? "—"}</td>
-                      <td>{candle.source}</td>
-                    </tr>
-                  ))}
+                      <tr
+                        key={`${candle.symbol}-${candle.interval}-${candle.session_date}`}
+                      >
+                        <td>{candle.session_date ?? candle.timestamp_utc}</td>
+                        <td>{candle.open.toLocaleString()}</td>
+                        <td>{candle.high.toLocaleString()}</td>
+                        <td>{candle.low.toLocaleString()}</td>
+                        <td>{candle.close.toLocaleString()}</td>
+                        <td>{candle.volume?.toLocaleString() ?? "—"}</td>
+                        <td>{candle.source}</td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>

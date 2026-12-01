@@ -1,0 +1,11 @@
+{
+  "backend/**/*.py": [
+    "uv run --directory backend ruff format",
+    "uv run --directory backend ruff check"
+  ],
+  "frontend/**/*.{ts,tsx,js,jsx,mjs,cjs}": [
+    "prettier --write",
+    "pnpm --dir frontend exec eslint"
+  ],
+  "**/!(*lock).{json,md,yaml,yml,css,html}": "prettier --write"
+}
