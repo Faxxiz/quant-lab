@@ -16,9 +16,13 @@ Yahoo, and describes its use as intended for personal research and education.
 It uses Yahoo's publicly available APIs rather than a stable, official data API;
 Yahoo can change availability, throttling, symbols, and returned data without
 notice. A successful response is not a guarantee of completeness or accuracy.
-The library defaults to automatically adjusting OHLC values, so this implementation
-explicitly requests `auto_adjust=False` to keep its stored price convention clear.
-It records the provider as provenance and validates each row before saving.
+The provider records its source and validates each returned row before saving.
+
+The provider requests `auto_adjust=True`; imported OHLC values are adjusted and
+each candle is labeled `adjusted`. Existing database candles are retained with
+their original values and labeled `unadjusted`. Quant Lab does not convert
+between these bases. The `price_basis` value is part of candle identity, so both
+values for the same instrument, interval, and date can coexist.
 
 The `yfinance` disclaimer directs users to Yahoo's terms for rights to the data.
 Yahoo's terms restrict commercial use and redistribution, and contain restrictions
@@ -57,24 +61,38 @@ There is no forward filling or fabrication of missing market sessions.
 
 The stored OHLC fields use floating-point values returned by the source. They are
 for research display and future analysis; display rounding must not be confused
-with source precision or exchange-certified data.
+with source precision or exchange-certified data. Candle reads default to the
+adjusted basis for new quantitative research workflows. Use the explicit
+`price_basis=unadjusted` filter to inspect original stored prices.
 
 ## Provider boundary and import flow
 
 `MarketDataProvider` exposes a source name and a historical-fetch method.
 `YFinanceProvider` implements it. The import route validates the request, asks the
-provider for candles, normalizes them, saves instrument metadata, and upserts
-candles in SQLite. An upsert makes repeated imports idempotent by replacing a
-candle with the same instrument, interval, and session date rather than inserting
-a duplicate. Imports happen only on explicit POST requests.
+provider for candles, normalizes them, then atomically saves instrument metadata,
+candles, and an import provenance record in SQLite. The provenance includes the
+request range, provider, price basis, import time, and insert/update/unchanged
+counts. Candle identity includes instrument, interval, date or timestamp, and
+price basis, so an adjusted upsert cannot replace an unadjusted candle. Imports
+happen only on explicit POST requests.
+
+An import may cover up to ten calendar years, with an inclusive end date earlier
+than the tenth anniversary of the start. For example, 2024-01-01 through
+2033-12-31 is accepted and an end date of 2034-01-01 is rejected. For a Feb 29
+start, the anniversary is clamped to Feb 28 in the target year, so Feb 27 is the
+latest permitted end. Invalid ranges are rejected before contacting the provider.
 
 ## Local storage
 
 SQLite is used through Python's standard library. The default database file is
 `data/market_data.sqlite`, ignored by Git. Set `QUANT_LAB_DATABASE_PATH` to use a
 different local file, which is useful for tests and alternate local layouts.
-Instrument metadata and candles are stored separately. Partial unique indexes
-use session date for daily rows and UTC timestamp for intraday rows.
+Instrument metadata, candles, and import records are stored separately. Partial
+unique indexes use session date for daily rows or UTC timestamp for intraday
+rows, together with price basis. On startup, existing candle tables gain a
+`price_basis` column defaulting to `unadjusted`; their stored OHLC values are
+unchanged. The unique indexes are recreated to include basis. The migration does
+not infer adjusted values or rewrite historical prices.
 
 SQLite is sufficient for the current single-user, local workflow and supports
 idempotent updates. Parquet or DuckDB can be evaluated if later research workloads
@@ -101,15 +119,22 @@ range. `provider_symbol` defaults to `symbol`.
 }
 ```
 
-The response reports the provider, range, received candle count, and saved count.
-Repeated requests are permitted and idempotent. Non-daily imports currently
-return HTTP 422; provider or returned-data failures return HTTP 502.
+The response reports `import_id`, provider, range, `price_basis`, UTC import time,
+and `candles_received`, `candles_inserted`, `candles_updated`, and
+`candles_unchanged`. Counts are scoped to the adjusted basis used by new imports.
+Repeating an identical request reports the matching candles as unchanged; changed
+values at existing adjusted keys count as updated. Non-daily imports and ranges
+of ten calendar years or more return HTTP 422; provider or returned-data failures
+return HTTP 502.
 
 ### Read locally stored data
 
 - `GET /data/instruments` lists known instruments.
-- `GET /data/candles?symbol=AAPL&interval=1d&start=2024-01-01&end=2024-01-31`
-  returns stored candles, optionally filtered by an inclusive date range.
+- `GET /data/candles?symbol=AAPL&interval=1d&price_basis=adjusted&start=2024-01-01&end=2024-01-31`
+  returns stored candles, optionally filtered by an inclusive date range and
+  price basis. Price basis defaults to `adjusted`.
+- `GET /data/imports?symbol=AAPL` returns recent import provenance, optionally
+  filtered by symbol. The endpoint returns at most 100 records by default.
 
 An empty result is a valid response. Reading data never triggers an import.
 
@@ -130,7 +155,8 @@ pnpm dev
 
 Enter a symbol and dates in the Daily market history section, then select
 **Import daily history**. This sends an explicit POST request to Yahoo through
-the backend. Choose a stored symbol to inspect its local candles. The backend
+the backend and imports adjusted OHLC. Choose a stored symbol and price basis to
+inspect its local candles. The backend
 does not automatically download data when the app loads.
 
 Tests use a temporary SQLite database and a stub provider; they do not call

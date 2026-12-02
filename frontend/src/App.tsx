@@ -6,6 +6,7 @@ import {
   importHistory,
   type Candle,
   type Instrument,
+  type PriceBasis,
 } from "./api/market-data";
 
 type ApiState =
@@ -18,6 +19,7 @@ function App() {
   const [attempt, setAttempt] = useState(0);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState("");
+  const [priceBasis, setPriceBasis] = useState<PriceBasis>("adjusted");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [dataRefresh, setDataRefresh] = useState(0);
   const [dataMessage, setDataMessage] = useState("");
@@ -73,7 +75,7 @@ function App() {
   useEffect(() => {
     if (!selectedSymbol) return;
     const controller = new AbortController();
-    fetchCandles(selectedSymbol, controller.signal)
+    fetchCandles(selectedSymbol, priceBasis, controller.signal)
       .then((items) => {
         setCandles(items);
         setDataMessage("");
@@ -89,7 +91,7 @@ function App() {
         if (!controller.signal.aborted) setDataLoading(false);
       });
     return () => controller.abort();
-  }, [selectedSymbol, dataRefresh]);
+  }, [selectedSymbol, priceBasis, dataRefresh]);
 
   async function handleImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,9 +110,10 @@ function App() {
       const items = await fetchInstruments();
       setInstruments(items);
       setSelectedSymbol(result.symbol);
+      setPriceBasis(result.price_basis);
       setDataRefresh((current) => current + 1);
       setImportMessage(
-        `${result.candles_received} candles received; ${result.candles_saved} saved from ${result.source}.`,
+        `${result.candles_received} adjusted candles received: ${result.candles_inserted} inserted, ${result.candles_updated} updated, ${result.candles_unchanged} unchanged (${result.source}, ${new Date(result.imported_at).toLocaleString()}).`,
       );
       setDataMessage("");
     } catch (error) {
@@ -124,6 +127,10 @@ function App() {
   }
 
   const connected = apiState.status === "connected";
+  const visibleCandles = candles.filter(
+    (candle) =>
+      candle.symbol === selectedSymbol && candle.price_basis === priceBasis,
+  );
 
   return (
     <div className="app-shell">
@@ -263,6 +270,8 @@ function App() {
               <select
                 value={selectedSymbol}
                 onChange={(event) => {
+                  setCandles([]);
+                  setDataMessage("");
                   setDataLoading(true);
                   setSelectedSymbol(event.target.value);
                 }}
@@ -277,6 +286,24 @@ function App() {
             </label>
           )}
 
+          {instruments.length > 0 && (
+            <label className="instrument-picker">
+              Price basis
+              <select
+                value={priceBasis}
+                onChange={(event) => {
+                  setCandles([]);
+                  setDataMessage("");
+                  setDataLoading(true);
+                  setPriceBasis(event.target.value as PriceBasis);
+                }}
+              >
+                <option value="adjusted">Adjusted (research default)</option>
+                <option value="unadjusted">Unadjusted (original prices)</option>
+              </select>
+            </label>
+          )}
+
           {dataMessage && (
             <p className="data-error" role="status">
               {dataMessage}
@@ -284,7 +311,7 @@ function App() {
           )}
           {dataLoading ? (
             <p className="empty-data">Loading stored candles…</p>
-          ) : candles.some((candle) => candle.symbol === selectedSymbol) ? (
+          ) : visibleCandles.length > 0 ? (
             <div className="table-scroll">
               <table className="candle-table">
                 <thead>
@@ -295,25 +322,25 @@ function App() {
                     <th scope="col">Low</th>
                     <th scope="col">Close</th>
                     <th scope="col">Volume</th>
+                    <th scope="col">Price basis</th>
                     <th scope="col">Source</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {candles
-                    .filter((candle) => candle.symbol === selectedSymbol)
-                    .map((candle) => (
-                      <tr
-                        key={`${candle.symbol}-${candle.interval}-${candle.session_date}`}
-                      >
-                        <td>{candle.session_date ?? candle.timestamp_utc}</td>
-                        <td>{candle.open.toLocaleString()}</td>
-                        <td>{candle.high.toLocaleString()}</td>
-                        <td>{candle.low.toLocaleString()}</td>
-                        <td>{candle.close.toLocaleString()}</td>
-                        <td>{candle.volume?.toLocaleString() ?? "—"}</td>
-                        <td>{candle.source}</td>
-                      </tr>
-                    ))}
+                  {visibleCandles.map((candle) => (
+                    <tr
+                      key={`${candle.symbol}-${candle.interval}-${candle.price_basis}-${candle.session_date}`}
+                    >
+                      <td>{candle.session_date ?? candle.timestamp_utc}</td>
+                      <td>{candle.open.toLocaleString()}</td>
+                      <td>{candle.high.toLocaleString()}</td>
+                      <td>{candle.low.toLocaleString()}</td>
+                      <td>{candle.close.toLocaleString()}</td>
+                      <td>{candle.volume?.toLocaleString() ?? "—"}</td>
+                      <td>{candle.price_basis}</td>
+                      <td>{candle.source}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

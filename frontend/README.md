@@ -1,6 +1,6 @@
 # Quant Lab frontend
 
-The frontend is a React + TypeScript application served and built with Vite. It shows whether the local FastAPI backend is reachable and includes a small daily market history view. It is not a trading dashboard and has no charts or strategy tools.
+The frontend is a React + TypeScript application served and built with Vite. It shows whether the local FastAPI backend is reachable and includes a small daily market history view. New imports use adjusted OHLC; stored candles can be viewed using the adjusted or unadjusted basis, and import counts/time are shown after completion. It is not a trading dashboard and has no charts or strategy tools.
 
 ## Backend status check
 

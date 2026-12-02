@@ -1,12 +1,13 @@
 import asyncio
+import sqlite3
 from datetime import date
 from threading import Event
 
 import httpx
 import pytest
 
-from backend.api.routes.data import get_provider, get_store
-from backend.data.models import Candle
+from backend.api.routes.data import ImportRequest, get_provider, get_store
+from backend.data.models import Candle, Instrument, PriceBasis
 from backend.data.providers.base import MarketDataProvider
 from backend.data.storage import SQLiteMarketDataStore
 from backend.main import app
@@ -26,6 +27,7 @@ class StubProvider(MarketDataProvider):
             Candle(
                 symbol=instrument.symbol,
                 interval=interval,
+                price_basis=PriceBasis.ADJUSTED,
                 session_date=date(2026, 1, 2),
                 open=10,
                 high=12,
@@ -41,6 +43,7 @@ class StubProvider(MarketDataProvider):
 def data_client(tmp_path):
     store = SQLiteMarketDataStore(tmp_path / "market.sqlite")
     provider = StubProvider()
+    provider.store = store
 
     async def override_store() -> SQLiteMarketDataStore:
         return store
@@ -65,6 +68,53 @@ def request(method: str, url: str, **kwargs: object) -> httpx.Response:
     return asyncio.run(send())
 
 
+def test_store_initializes_once_at_startup_and_keeps_unique_indexes(
+    tmp_path, monkeypatch
+) -> None:
+    database_path = tmp_path / "market.sqlite"
+    monkeypatch.setenv("QUANT_LAB_DATABASE_PATH", str(database_path))
+    initialize_calls = 0
+    original_initialize = SQLiteMarketDataStore._initialize
+
+    def count_initialize(store: SQLiteMarketDataStore) -> None:
+        nonlocal initialize_calls
+        initialize_calls += 1
+        original_initialize(store)
+
+    monkeypatch.setattr(SQLiteMarketDataStore, "_initialize", count_initialize)
+
+    async def exercise_requests() -> None:
+        async with app.router.lifespan_context(app):
+            assert initialize_calls == 1
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                assert (await client.get("/data/instruments")).status_code == 200
+                assert (
+                    await client.get("/data/candles?symbol=TEST")
+                ).status_code == 200
+            assert initialize_calls == 1
+
+            store = app.state.market_data_store
+            store.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+            insert = """INSERT INTO candles
+                (symbol, interval, session_date, open, high, low, close,
+                 volume, source, price_basis)
+                VALUES ('TEST', '1d', '2026-01-02', 10, 12, 9, 11,
+                        100, 'test', 'adjusted')"""
+            with sqlite3.connect(database_path) as connection:
+                connection.execute(insert)
+            with sqlite3.connect(database_path) as connection:
+                with pytest.raises(sqlite3.IntegrityError):
+                    connection.execute(insert)
+            assert initialize_calls == 1
+
+        assert not hasattr(app.state, "market_data_store")
+
+    asyncio.run(exercise_requests())
+
+
 def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     payload = {
         "symbol": "TEST",
@@ -77,12 +127,82 @@ def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
 
     assert first.status_code == 200
     assert first.json()["candles_received"] == 1
-    assert second.json()["candles_saved"] == 1
+    assert first.json()["candles_inserted"] == 1
+    assert first.json()["candles_updated"] == 0
+    assert second.json()["candles_unchanged"] == 1
+    assert second.json()["candles_inserted"] == 0
+    assert second.json()["price_basis"] == "adjusted"
     assert data_client.calls == 2
     assert request("GET", "/data/instruments").json()[0]["symbol"] == "TEST"
     candles = request("GET", "/data/candles?symbol=TEST").json()
     assert len(candles) == 1
     assert candles[0]["session_date"] == "2026-01-02"
+    assert candles[0]["price_basis"] == "adjusted"
+    assert request("GET", "/data/imports?symbol=TEST").json()[0]["import_id"] == 2
+
+
+def test_import_accepts_maximum_ten_calendar_year_span() -> None:
+    request_model = ImportRequest(symbol="TEST", start="2024-01-01", end="2033-12-31")
+    leap_request = ImportRequest(symbol="TEST", start="2020-02-29", end="2030-02-27")
+
+    assert request_model.end == date(2033, 12, 31)
+    assert leap_request.end == date(2030, 2, 27)
+
+
+def test_import_rejects_range_over_ten_years_before_provider(data_client) -> None:
+    response = request(
+        "POST",
+        "/data/import",
+        json={"symbol": "TEST", "start": "2024-01-01", "end": "2034-01-01"},
+    )
+
+    assert response.status_code == 422
+    assert data_client.calls == 0
+
+
+def test_import_rejects_leap_anniversary_day() -> None:
+    with pytest.raises(ValueError, match="shorter than 10 years"):
+        ImportRequest(symbol="TEST", start="2020-02-29", end="2030-02-28")
+
+
+def test_adjusted_and_unadjusted_candles_are_read_separately(data_client) -> None:
+    store = data_client.store
+    store.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+    store.save_candles(
+        [
+            Candle(
+                symbol="TEST",
+                interval="1d",
+                session_date=date(2026, 1, 2),
+                open=10,
+                high=12,
+                low=9,
+                close=11,
+                volume=100,
+                source="legacy",
+                price_basis=PriceBasis.UNADJUSTED,
+            ),
+            Candle(
+                symbol="TEST",
+                interval="1d",
+                session_date=date(2026, 1, 2),
+                open=10,
+                high=12,
+                low=9,
+                close=11,
+                volume=100,
+                source="stub",
+                price_basis=PriceBasis.ADJUSTED,
+            ),
+        ]
+    )
+
+    adjusted = request("GET", "/data/candles?symbol=TEST").json()
+    unadjusted = request(
+        "GET", "/data/candles?symbol=TEST&price_basis=unadjusted"
+    ).json()
+    assert [item["price_basis"] for item in adjusted] == ["adjusted"]
+    assert [item["price_basis"] for item in unadjusted] == ["unadjusted"]
 
 
 def test_import_rejects_non_daily_interval(data_client) -> None:

@@ -2,7 +2,13 @@ from datetime import date, timedelta
 
 import yfinance as yf
 
-from backend.data.models import AssetType, Candle, CandleInterval, Instrument
+from backend.data.models import (
+    AssetType,
+    Candle,
+    CandleInterval,
+    Instrument,
+    PriceBasis,
+)
 from backend.data.providers.base import MarketDataProvider
 from backend.data.validation import normalize_candles
 
@@ -29,7 +35,7 @@ class YFinanceProvider(MarketDataProvider):
                 start=start.isoformat(),
                 end=(end + timedelta(days=1)).isoformat(),
                 interval=interval.value,
-                auto_adjust=False,
+                auto_adjust=True,
                 actions=False,
                 raise_errors=True,
             )
@@ -55,6 +61,7 @@ class YFinanceProvider(MarketDataProvider):
                 candle = Candle(
                     symbol=instrument.symbol,
                     interval=interval,
+                    price_basis=PriceBasis.ADJUSTED,
                     session_date=timestamp.date(),
                     open=float(row["Open"]),
                     high=float(row["High"]),

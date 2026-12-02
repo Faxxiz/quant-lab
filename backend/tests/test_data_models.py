@@ -3,7 +3,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
-from backend.data.models import Candle, CandleInterval
+from backend.data.models import Candle, CandleInterval, PriceBasis
 from backend.data.validation import normalize_candles
 
 
@@ -84,3 +84,10 @@ def test_normalization_sorts_and_rejects_duplicate_keys() -> None:
     assert normalize_candles([later, earlier]) == [earlier, later]
     with pytest.raises(ValueError, match="Duplicate"):
         normalize_candles([earlier, earlier])
+
+
+def test_normalization_allows_both_price_bases_for_the_same_session() -> None:
+    unadjusted = daily_candle(2)
+    adjusted = unadjusted.model_copy(update={"price_basis": PriceBasis.ADJUSTED})
+
+    assert normalize_candles([unadjusted, adjusted]) == [adjusted, unadjusted]

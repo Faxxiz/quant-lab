@@ -15,31 +15,31 @@ Implemented today:
 - A React and TypeScript page that checks whether the local API is reachable and lets the user retry.
 - A FastAPI `GET /health` endpoint returning `{"status":"ok","service":"quant-lab-api"}`.
 - A Vite **development-only** proxy connecting the browser request to the local API.
-- Explicit historical daily OHLCV imports through the `yfinance` adapter, with validation and local SQLite storage.
-- API endpoints to list stored instruments and candles; imports are never started in the background.
-- A basic frontend form to import a requested symbol/date range and inspect stored candles.
+- Explicit historical daily OHLCV imports through the `yfinance` adapter, with adjusted prices, validation, local SQLite storage, and import provenance.
+- API endpoints to list stored instruments, filter candles by adjusted or unadjusted price basis, and inspect recent imports; imports are never started in the background.
+- A basic frontend form to import a requested symbol/date range and inspect stored candles by price basis.
 - Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 
 Not implemented: intraday imports, research calculations, authentication, broker integration, trading, or frontend automated tests.
 
 ## Technology
 
-| Technology | Purpose |
-| --- | --- |
-| React | Builds the browser interface from components. |
-| TypeScript | Checks frontend data shapes and code while building. |
-| Vite | Runs the frontend development server and creates its production bundle. |
-| Python 3.12+ | Backend language. |
-| FastAPI | Defines the HTTP API and its routes. |
-| Pydantic | Describes and validates API and market data models. |
-| Uvicorn | Runs the FastAPI application as an HTTP server. |
-| uv | Creates the Python environment and installs locked dependencies. |
-| yfinance | Retrieves historical market data from Yahoo Finance's publicly available APIs for personal research. |
-| SQLite | Stores instrument metadata and normalized candles in a local database file. |
-| pnpm | Installs the frontend dependencies from its lockfile. |
-| concurrently | Starts both local applications from the root command and coordinates their logs and shutdown. |
-| Pytest / Ruff | Run backend tests / lint and formatting checks. |
-| Git | Tracks source and documentation changes. |
+| Technology    | Purpose                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| React         | Builds the browser interface from components.                                                        |
+| TypeScript    | Checks frontend data shapes and code while building.                                                 |
+| Vite          | Runs the frontend development server and creates its production bundle.                              |
+| Python 3.12+  | Backend language.                                                                                    |
+| FastAPI       | Defines the HTTP API and its routes.                                                                 |
+| Pydantic      | Describes and validates API and market data models.                                                  |
+| Uvicorn       | Runs the FastAPI application as an HTTP server.                                                      |
+| uv            | Creates the Python environment and installs locked dependencies.                                     |
+| yfinance      | Retrieves historical market data from Yahoo Finance's publicly available APIs for personal research. |
+| SQLite        | Stores instrument metadata and normalized candles in a local database file.                          |
+| pnpm          | Installs the frontend dependencies from its lockfile.                                                |
+| concurrently  | Starts both local applications from the root command and coordinates their logs and shutdown.        |
+| Pytest / Ruff | Run backend tests / lint and formatting checks.                                                      |
+| Git           | Tracks source and documentation changes.                                                             |
 
 For explanations of the pieces and vocabulary, start with the [documentation index below](#documentation).
 
@@ -117,7 +117,9 @@ The frontend is normally at `http://localhost:5173`. The backend is at
 ## Market data
 
 Use **Daily market history** in the frontend to explicitly import a symbol and
-date range, then select an instrument to inspect its stored candles. The API
+date range of less than ten calendar years, then select an instrument and price
+basis to inspect its stored candles. New imports use adjusted OHLC prices; migrated
+local candles remain unadjusted and are preserved separately. The API
 equivalent is a manual request to `POST /data/import`, for example:
 
 ```bash
@@ -126,8 +128,10 @@ curl -X POST http://127.0.0.1:8000/data/import \
   -d '{"symbol":"AAPL","asset_type":"stock","interval":"1d","start":"2024-01-01","end":"2024-01-31"}'
 ```
 
-Read the locally stored data with `GET /data/instruments` and
-`GET /data/candles?symbol=AAPL&interval=1d`. The default SQLite database is
+Read the locally stored data with `GET /data/instruments`,
+`GET /data/candles?symbol=AAPL&interval=1d&price_basis=adjusted`, and
+`GET /data/imports?symbol=AAPL`. Candle reads default to adjusted; pass
+`price_basis=unadjusted` to read original stored prices. The default SQLite database is
 `data/market_data.sqlite`; set `QUANT_LAB_DATABASE_PATH` to choose another local
 file. Imports never run automatically. See [the market data guide](docs/08-market-data.md)
 for response examples, validation rules, provider limitations, and data-use terms.

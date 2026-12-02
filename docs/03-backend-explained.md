@@ -15,7 +15,7 @@ The **backend** is the program that receives requests from clients and returns d
 That file declares `HealthResponse`, a Pydantic model with `status` and `service` string fields. The route returns `HealthResponse(status="ok", service="quant-lab-api")`. FastAPI uses `response_model=HealthResponse` to serialize and validate the response shape. The result is JSON:
 
 ```json
-{"status":"ok","service":"quant-lab-api"}
+{ "status": "ok", "service": "quant-lab-api" }
 ```
 
 **Pydantic is used** for the health response and market data request, instrument, and candle models.
@@ -44,4 +44,4 @@ Ruff checks Python style and common errors (`uv run ruff check .`); `uv run ruff
 
 ## Adding an endpoint
 
-For a new API capability, create a focused route module under `backend/src/backend/api/routes/`, define request/response models when data has a contract, and add its router to `main.py`. Market data logic lives behind the provider contract and SQLite store in `backend/src/backend/data/`. Add tests for observable HTTP behavior. Keep calculations in tested Python code; do not delegate financial calculations or order decisions to an LLM. No strategy or order endpoint exists.
+For a new API capability, create a focused route module under `backend/src/backend/api/routes/`, define request/response models when data has a contract, and add its router to `main.py`. Market data logic lives behind the provider contract and SQLite store in `backend/src/backend/data/`. Daily candle identity includes price basis: adjusted and unadjusted values for the same date remain separate, and local migrations preserve existing values as unadjusted. New imports use adjusted OHLC; candle reads default to adjusted and can explicitly request unadjusted. Each import stores request and outcome provenance atomically with its instrument and candles. Add tests for observable HTTP behavior. Keep calculations in tested Python code; do not delegate financial calculations or order decisions to an LLM. No strategy or order endpoint exists.

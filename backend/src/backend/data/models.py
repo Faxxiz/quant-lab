@@ -21,6 +21,11 @@ class CandleInterval(StrEnum):
     HOUR_1 = "1h"
 
 
+class PriceBasis(StrEnum):
+    UNADJUSTED = "unadjusted"
+    ADJUSTED = "adjusted"
+
+
 class Instrument(BaseModel):
     model_config = ConfigDict(frozen=True, str_strip_whitespace=True)
 
@@ -37,6 +42,7 @@ class Candle(BaseModel):
 
     symbol: str
     interval: CandleInterval
+    price_basis: PriceBasis = PriceBasis.UNADJUSTED
     session_date: date | None = None
     timestamp_utc: datetime | None = None
     open: float
@@ -80,3 +86,18 @@ class Candle(BaseModel):
         key = self.session_date or self.timestamp_utc
         assert key is not None
         return key
+
+
+class ImportRecord(BaseModel):
+    import_id: int
+    symbol: str
+    interval: CandleInterval
+    requested_start: date
+    requested_end: date
+    candles_received: int
+    candles_inserted: int
+    candles_updated: int
+    candles_unchanged: int
+    source: str
+    price_basis: PriceBasis
+    imported_at: datetime
