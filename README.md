@@ -17,6 +17,7 @@ Implemented today:
 - A Vite **development-only** proxy connecting the browser request to the local API.
 - Explicit historical daily OHLCV imports through the `yfinance` adapter, with adjusted prices, validation, local SQLite storage, and import provenance.
 - API endpoints to list stored instruments, filter candles by adjusted or unadjusted price basis, and inspect recent imports; imports are never started in the background.
+- A local Dataset Overview endpoint and workspace section that summarize stored coverage, matching import provenance, and basic quality issues without fetching external data.
 - A basic frontend form to import a requested symbol/date range and inspect stored candles by price basis.
 - Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 

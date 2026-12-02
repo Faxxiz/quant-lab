@@ -47,6 +47,28 @@ export type ImportResponse = {
   import_id: number;
 };
 
+export type DatasetCoverage = {
+  symbol: string;
+  name: string | null;
+  asset_type: Instrument["asset_type"];
+  interval: Candle["interval"];
+  price_basis: PriceBasis;
+  first_date: string;
+  last_date: string;
+  candle_count: number;
+  latest_imported_at: string | null;
+  provider: string | null;
+  issues: { code: string; count: number }[];
+};
+
+export type CoverageResponse = {
+  instrument_count: number;
+  candle_count: number;
+  datasets: DatasetCoverage[];
+  instruments_without_data: Instrument[];
+  checks: { code: string; status: string }[];
+};
+
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   let response: Response;
   try {
@@ -239,6 +261,90 @@ export async function fetchInstruments(
     );
   }
   return data;
+}
+
+export async function fetchCoverage(
+  signal?: AbortSignal,
+): Promise<CoverageResponse> {
+  const data = await requestJson("/api/data/coverage", { signal });
+  if (
+    !isRecord(data) ||
+    !isNonNegativeInteger(data.instrument_count) ||
+    !isNonNegativeInteger(data.candle_count) ||
+    !Array.isArray(data.datasets) ||
+    !Array.isArray(data.instruments_without_data) ||
+    !data.instruments_without_data.every(isInstrument) ||
+    !Array.isArray(data.checks)
+  ) {
+    throw new Error(
+      "Market data API returned an unexpected coverage response.",
+    );
+  }
+  const datasets = data.datasets as unknown[];
+  if (
+    !datasets.every(
+      (item) =>
+        isRecord(item) &&
+        isNonEmptyString(item.symbol) &&
+        isNullableString(item.name) &&
+        isAssetType(item.asset_type) &&
+        isCandleInterval(item.interval) &&
+        isPriceBasis(item.price_basis) &&
+        typeof item.first_date === "string" &&
+        typeof item.last_date === "string" &&
+        (item.interval === "1d"
+          ? (!item.first_date || isDateString(item.first_date)) &&
+            (!item.last_date || isDateString(item.last_date))
+          : (!item.first_date || isDateTimeString(item.first_date)) &&
+            (!item.last_date || isDateTimeString(item.last_date))) &&
+        (item.first_date === "") === (item.last_date === "") &&
+        (!item.first_date || item.first_date <= item.last_date) &&
+        isNonNegativeInteger(item.candle_count) &&
+        item.candle_count > 0 &&
+        (item.latest_imported_at === null ||
+          isDateTimeString(item.latest_imported_at)) &&
+        (item.provider === null || isNonEmptyString(item.provider)) &&
+        Array.isArray(item.issues) &&
+        item.issues.every(
+          (issue) =>
+            isRecord(issue) &&
+            isNonEmptyString(issue.code) &&
+            isNonNegativeInteger(issue.count) &&
+            issue.count > 0,
+        ),
+    ) ||
+    !data.checks.every(
+      (check) =>
+        isRecord(check) &&
+        isNonEmptyString(check.code) &&
+        isNonEmptyString(check.status),
+    ) ||
+    new Set((data.checks as { code: string }[]).map((check) => check.code))
+      .size !== data.checks.length
+  ) {
+    throw new Error("Market data API returned an unexpected coverage dataset.");
+  }
+  const typedDatasets = datasets as DatasetCoverage[];
+  const datasetSymbols = new Set(typedDatasets.map((item) => item.symbol));
+  const datasetIdentities = typedDatasets.map(
+    (item) => `${item.symbol}\0${item.interval}\0${item.price_basis}`,
+  );
+  const emptySymbols = data.instruments_without_data.map(
+    (item) => (item as Instrument).symbol,
+  );
+  if (
+    data.candle_count !==
+      typedDatasets.reduce((total, item) => total + item.candle_count, 0) ||
+    data.instrument_count !== datasetSymbols.size ||
+    new Set(datasetIdentities).size !== datasetIdentities.length ||
+    new Set(emptySymbols).size !== emptySymbols.length ||
+    emptySymbols.some((symbol) => datasetSymbols.has(symbol)) ||
+    data.instrument_count + emptySymbols.length !==
+      new Set([...datasetSymbols, ...emptySymbols]).size
+  ) {
+    throw new Error("Market data API returned inconsistent coverage totals.");
+  }
+  return data as unknown as CoverageResponse;
 }
 
 export async function fetchCandles(

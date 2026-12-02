@@ -261,6 +261,9 @@ select:focus-visible,
   display: grid;
   gap: 16px;
 }
+.market-data-page > .panel {
+  min-width: 0;
+}
 .page-heading {
   display: flex;
   align-items: center;
@@ -464,10 +467,9 @@ h3 {
 }
 .import-form {
   display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(155px, 1.1fr) minmax(
-      155px,
-      1fr
-    ) minmax(155px, 1fr) auto;
+  grid-template-columns:
+    minmax(140px, 1fr) minmax(155px, 1.1fr) minmax(155px, 1fr)
+    minmax(155px, 1fr) auto;
   align-items: end;
   gap: 12px;
   padding: 15px;
@@ -572,6 +574,7 @@ h3 {
   opacity: 0.55;
 }
 .table-scroll {
+  min-width: 0;
   overflow: auto;
   max-width: 100%;
   border: 1px solid #262d32;
@@ -634,6 +637,31 @@ h3 {
   padding: 11px 2px 0;
   color: #7c878f;
   font-size: 11px;
+}
+
+.coverage-table th,
+.coverage-table td {
+  white-space: nowrap;
+}
+.coverage-table td:last-child {
+  white-space: normal;
+  min-width: 150px;
+}
+.coverage-subline {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: normal;
+}
+.coverage-checks {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.coverage-checks p {
+  margin: 0 0 6px;
 }
 .footer-separator {
   padding: 0 4px;

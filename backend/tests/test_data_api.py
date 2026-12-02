@@ -23,7 +23,7 @@ class StubProvider(MarketDataProvider):
 
     def fetch_history(self, instrument, interval, start, end):
         self.calls += 1
-        return [
+        candles = [
             Candle(
                 symbol=instrument.symbol,
                 interval=interval,
@@ -37,6 +37,7 @@ class StubProvider(MarketDataProvider):
                 source=self.name,
             )
         ]
+        return candles
 
 
 @pytest.fixture
@@ -139,6 +140,58 @@ def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     assert candles[0]["session_date"] == "2026-01-02"
     assert candles[0]["price_basis"] == "adjusted"
     assert request("GET", "/data/imports?symbol=TEST").json()[0]["import_id"] == 2
+    coverage = request("GET", "/data/coverage")
+    assert coverage.status_code == 200
+    assert coverage.json()["instrument_count"] == 1
+    assert coverage.json()["candle_count"] == 1
+    assert coverage.json()["datasets"][0]["provider"] == "stub"
+
+
+def test_coverage_endpoint_empty_database_has_valid_response(data_client) -> None:
+    response = request("GET", "/data/coverage")
+
+    assert response.status_code == 200
+    assert response.json()["instrument_count"] == 0
+    assert response.json()["candle_count"] == 0
+    assert response.json()["datasets"] == []
+    assert response.json()["instruments_without_data"] == []
+    assert response.json()["checks"]
+
+
+def test_coverage_endpoint_validates_real_dataset_response(data_client) -> None:
+    store = data_client.store
+    store.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+    store.save_candles(
+        [
+            Candle(
+                symbol="TEST",
+                interval="1d",
+                price_basis=basis,
+                session_date=date(2026, 1, 2),
+                open=10,
+                high=12,
+                low=9,
+                close=11,
+                source="local-source",
+            )
+            for basis in ("adjusted", "unadjusted")
+        ]
+    )
+
+    response = request("GET", "/data/coverage")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["instrument_count"] == 1
+    assert body["candle_count"] == 2
+    assert [dataset["price_basis"] for dataset in body["datasets"]] == [
+        "adjusted",
+        "unadjusted",
+    ]
+    assert [dataset["provider"] for dataset in body["datasets"]] == [
+        "local-source",
+        "local-source",
+    ]
 
 
 def test_import_accepts_maximum_ten_calendar_year_span() -> None:

@@ -3,7 +3,7 @@
 The backend is a local Python 3.12+ service built with FastAPI. It exposes a health endpoint and local market data endpoints. `GET /health` returns:
 
 ```json
-{"status":"ok","service":"quant-lab-api"}
+{ "status": "ok", "service": "quant-lab-api" }
 ```
 
 FastAPI defines the application and routes; Uvicorn runs the HTTP server. There is no authentication, financial strategy, broker connection, or order execution.
@@ -16,6 +16,10 @@ import runs only after an explicit `POST /data/import` request. Data can be read
 with `GET /data/instruments` and `GET /data/candles`. The default SQLite file is
 `../data/market_data.sqlite` from the repository root; set
 `QUANT_LAB_DATABASE_PATH` to choose another local path. Imports are idempotent.
+`GET /data/coverage` summarizes locally stored datasets, latest matching import
+provenance, and basic deterministic quality checks. It reads SQLite only and
+does not contact the provider. Coverage limitations and check semantics are
+documented in the [market data guide](../docs/08-market-data.md).
 
 Yahoo's public API availability and limits can change. `yfinance` states it is
 intended for personal research and education; Yahoo's terms govern downloaded

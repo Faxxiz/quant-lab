@@ -130,6 +130,14 @@ return HTTP 502.
 ### Read locally stored data
 
 - `GET /data/instruments` lists known instruments.
+- `GET /data/coverage` summarizes stored candle datasets from the local SQLite
+  database. Each dataset is grouped by symbol, interval, and price basis, with
+  instrument name and asset type attached from instrument metadata. It returns
+  candle counts, valid first/last dates, latest import time and source when
+  present, and basic quality issue counts. Instruments with no candle rows are
+  returned separately. `instrument_count` counts only symbols represented by
+  at least one stored dataset; `candle_count` counts all stored candle rows,
+  including rows with quality issues.
 - `GET /data/candles?symbol=AAPL&interval=1d&price_basis=adjusted&start=2024-01-01&end=2024-01-31`
   returns stored candles, optionally filtered by an inclusive date range and
   price basis. Price basis defaults to `adjusted`.
@@ -137,6 +145,56 @@ return HTTP 502.
   filtered by symbol. The endpoint returns at most 100 records by default.
 
 An empty result is a valid response. Reading data never triggers an import.
+
+### Dataset coverage and quality
+
+Coverage reads instruments and candles within one SQLite read transaction. The
+candle scan is streamed; result datasets and instruments are sorted
+deterministically, and Python memory use is bounded by the number of dataset
+combinations rather than the number of candle rows. Quality checks, counts, and
+valid date boundaries are accumulated in that same pass rather than adding a
+second full candle scan. SQLite performs the dataset-scoped import ranking and
+join. A composite import index supports selecting the newest provenance record for
+each stored symbol/interval/basis. The latest record is selected by
+`imported_at`, then `import_id` to break timestamp ties. Import provenance is
+never joined across a symbol, interval, or price basis. If a dataset has no
+import record, the API reports no import timestamp and falls back to the source
+on the candle with the latest valid session date or timestamp. If all dates are
+invalid, it uses the source on the row with the greatest SQLite row id.
+
+The endpoint inspects stored rows for:
+
+- Missing or invalid session dates/timestamps and daily/intraday field
+  mismatches. Valid intraday instants are normalized to UTC for the displayed
+  range. Invalid dates are counted as issues and excluded from that range.
+- Missing, non-finite, zero, or negative OHLC prices. The current model requires
+  all supported asset types to have finite, strictly positive OHLC values.
+- OHLC relationships: high must contain open, close, and low; low must not be
+  above open, close, or high.
+- Non-finite or negative volume. A null volume remains allowed by the common
+  model; provider-specific requirements may be stricter.
+
+Each issue count is the number of rows failing that named check. A single row
+can fail multiple OHLC relationships, so summing issue counts does not give the
+number of distinct affected candles.
+
+Duplicate candle identities are prevented by SQLite unique indexes scoped to
+the daily session date or intraday timestamp plus symbol, interval, and price
+basis. The endpoint reports that guarantee as a database constraint; it does
+not independently rescan for duplicates. The schema check also requires daily
+rows to use `session_date` only and intraday rows to use `timestamp_utc` only.
+Calendar-valid dates and values are still checked when coverage is read because
+the schema cannot validate those rules.
+
+No detected issue is not a completeness or strategy-suitability claim. Coverage
+does not identify missing trading sessions: doing so needs an exchange calendar
+and instrument-specific trading rules, so weekends and holidays are not treated
+as missing data. The enum and local storage represent daily and common intraday
+intervals, but the import endpoint and the sole `yfinance` provider currently
+support daily imports only. Other intervals can appear in coverage only if
+already written through the storage layer; their import provenance is not
+currently produced by an API import workflow. The endpoint does not fetch
+external data.
 
 ## Local workflow
 

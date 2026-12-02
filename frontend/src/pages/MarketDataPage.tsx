@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { fetchHealth } from "../api/health";
 import {
+  fetchCoverage,
   fetchCandles,
   fetchInstruments,
   importHistory,
   type Candle,
   type Instrument,
+  type CoverageResponse,
   type PriceBasis,
 } from "../api/market-data";
 import { Button } from "../components/ui/Button";
+import { DatasetOverview } from "../components/data/DatasetOverview";
 import { Notice } from "../components/ui/Notice";
 import { StatusBadge } from "../components/ui/StatusBadge";
 
@@ -29,6 +32,9 @@ function MarketDataPage() {
   const [priceBasis, setPriceBasis] = useState<PriceBasis>("adjusted");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [dataRefresh, setDataRefresh] = useState(0);
+  const [coverage, setCoverage] = useState<CoverageResponse | null>(null);
+  const [coverageLoading, setCoverageLoading] = useState(true);
+  const [coverageError, setCoverageError] = useState("");
   const [dataMessage, setDataMessage] = useState("");
   const [dataLoading, setDataLoading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -83,6 +89,30 @@ function MarketDataPage() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    fetchCoverage(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setCoverage(result);
+          setCoverageError("");
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCoverageError(
+            error instanceof Error
+              ? error.message
+              : "Could not load dataset coverage.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCoverageLoading(false);
+      });
+    return () => controller.abort();
+  }, [dataRefresh]);
+
+  useEffect(() => {
     if (!selectedSymbol) return;
     const controller = new AbortController();
     fetchCandles(selectedSymbol, priceBasis, controller.signal)
@@ -126,11 +156,12 @@ function MarketDataPage() {
         end: endDate,
         interval: "1d",
       });
+      setCoverageLoading(true);
+      setDataRefresh((current) => current + 1);
       const items = await fetchInstruments();
       setInstruments(items);
       setSelectedSymbol(result.symbol);
       setPriceBasis(result.price_basis);
-      setDataRefresh((current) => current + 1);
       setImportMessage(
         `${result.candles_received} adjusted candles received · ${result.candles_inserted} inserted · ${result.candles_updated} updated · ${result.candles_unchanged} unchanged. Source: ${result.source}. Imported ${new Date(result.imported_at).toLocaleString()}.`,
       );
@@ -210,6 +241,8 @@ function MarketDataPage() {
             onClick={() => {
               setApiState({ status: "loading" });
               setAttempt((value) => value + 1);
+              setCoverageLoading(true);
+              setDataRefresh((value) => value + 1);
             }}
             disabled={apiState.status === "loading"}
           >
@@ -295,6 +328,12 @@ function MarketDataPage() {
           </Notice>
         )}
       </section>
+
+      <DatasetOverview
+        coverage={coverage}
+        loading={coverageLoading}
+        error={coverageError}
+      />
 
       <section className="panel history-panel" aria-labelledby="history-title">
         <div className="section-heading history-heading">

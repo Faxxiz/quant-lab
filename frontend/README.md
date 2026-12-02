@@ -13,7 +13,11 @@ This proxy is a Vite development-server setting only. Production hosting and API
 The page can explicitly request a daily history import for a symbol and date
 range. The form submits `POST /api/data/import`; it does not run automatically.
 Stored instruments and candles are read through `/api/data/instruments` and
-`/api/data/candles`. The frontend displays only data returned by the local API.
+`/api/data/candles`. Dataset Overview reads `/api/data/coverage` and shows
+stored symbol/interval/price-basis coverage, import provenance, and basic
+quality issues from the local database. A clean basic check is not a claim that
+a dataset is complete or suitable for a strategy. The frontend displays only
+data returned by the local API.
 The backend contacts Yahoo Finance on an import request and stores validated
 data locally. Review the [market data guide](../docs/08-market-data.md) for
 provider and data-use limitations.

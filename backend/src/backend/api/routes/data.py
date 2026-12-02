@@ -10,6 +10,7 @@ from backend.data.models import (
     AssetType,
     Candle,
     CandleInterval,
+    DatasetCoverageResponse,
     ImportRecord,
     Instrument,
     PriceBasis,
@@ -155,6 +156,13 @@ async def list_instruments(
     store: Annotated[SQLiteMarketDataStore, Depends(get_store)],
 ) -> list[Instrument]:
     return store.list_instruments()
+
+
+@router.get("/coverage", response_model=DatasetCoverageResponse)
+async def dataset_coverage(
+    store: Annotated[SQLiteMarketDataStore, Depends(get_store)],
+) -> DatasetCoverageResponse:
+    return store.get_coverage()
 
 
 @router.get("/candles", response_model=list[Candle])

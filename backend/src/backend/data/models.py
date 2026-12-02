@@ -101,3 +101,80 @@ class ImportRecord(BaseModel):
     source: str
     price_basis: PriceBasis
     imported_at: datetime
+
+
+class DatasetIssue(BaseModel):
+    code: str
+    count: int
+
+
+class DatasetCoverage(BaseModel):
+    symbol: str
+    name: str | None
+    asset_type: AssetType
+    interval: CandleInterval
+    price_basis: PriceBasis
+    first_date: str
+    last_date: str
+    candle_count: int
+    latest_imported_at: datetime | None
+    provider: str | None
+    issues: list[DatasetIssue]
+
+    @model_validator(mode="after")
+    def validate_summary(self) -> "DatasetCoverage":
+        if self.candle_count < 1:
+            raise ValueError("A covered dataset must contain at least one candle")
+        if bool(self.first_date) != bool(self.last_date):
+            raise ValueError("Coverage date boundaries must both be present or absent")
+        if self.first_date:
+            if self.interval == CandleInterval.DAILY:
+                date.fromisoformat(self.first_date)
+                date.fromisoformat(self.last_date)
+            else:
+                first = datetime.fromisoformat(self.first_date)
+                last = datetime.fromisoformat(self.last_date)
+                if first.tzinfo is None or last.tzinfo is None:
+                    raise ValueError(
+                        "Intraday coverage boundaries must include timezone"
+                    )
+            if self.first_date > self.last_date:
+                raise ValueError("Coverage start must not follow coverage end")
+        if any(issue.count < 1 for issue in self.issues):
+            raise ValueError("Dataset issue counts must be positive")
+        return self
+
+
+class DatasetHealthCheck(BaseModel):
+    code: str
+    status: str
+
+
+class DatasetCoverageResponse(BaseModel):
+    instrument_count: int
+    candle_count: int
+    datasets: list[DatasetCoverage]
+    instruments_without_data: list[Instrument]
+    checks: list[DatasetHealthCheck]
+
+    @model_validator(mode="after")
+    def validate_totals(self) -> "DatasetCoverageResponse":
+        dataset_symbols = {dataset.symbol for dataset in self.datasets}
+        dataset_identities = {
+            (dataset.symbol, dataset.interval, dataset.price_basis)
+            for dataset in self.datasets
+        }
+        empty_symbols = {
+            instrument.symbol for instrument in self.instruments_without_data
+        }
+        if self.candle_count != sum(dataset.candle_count for dataset in self.datasets):
+            raise ValueError("Coverage candle total does not match dataset totals")
+        if self.instrument_count != len(dataset_symbols):
+            raise ValueError("Coverage instrument count does not match datasets")
+        if len(dataset_identities) != len(self.datasets):
+            raise ValueError("Coverage contains duplicate dataset identities")
+        if dataset_symbols & empty_symbols:
+            raise ValueError("Instruments with datasets cannot be listed as empty")
+        if len(empty_symbols) != len(self.instruments_without_data):
+            raise ValueError("Empty instrument list contains duplicates")
+        return self

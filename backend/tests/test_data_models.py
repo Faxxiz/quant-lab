@@ -3,7 +3,13 @@ from datetime import UTC, date, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
-from backend.data.models import Candle, CandleInterval, PriceBasis
+from backend.data.models import (
+    Candle,
+    CandleInterval,
+    DatasetCoverage,
+    DatasetCoverageResponse,
+    PriceBasis,
+)
 from backend.data.validation import normalize_candles
 
 
@@ -51,7 +57,12 @@ def test_intraday_candle_normalizes_aware_timestamp_to_utc() -> None:
     ("overrides", "message"),
     [
         ({"high": 10.5}, "High"),
+        ({"high": 8}, "High"),
         ({"low": 11.5}, "Low"),
+        ({"open": -1}, "finite positive"),
+        ({"open": 0}, "finite positive"),
+        ({"open": float("inf")}, "finite positive"),
+        ({"volume": float("inf")}, "finite and non-negative"),
         ({"volume": -1}, "Volume"),
         ({"open": float("nan")}, "finite"),
         ({"session_date": None}, "session_date"),
@@ -91,3 +102,37 @@ def test_normalization_allows_both_price_bases_for_the_same_session() -> None:
     adjusted = unadjusted.model_copy(update={"price_basis": PriceBasis.ADJUSTED})
 
     assert normalize_candles([unadjusted, adjusted]) == [adjusted, unadjusted]
+
+
+def test_coverage_response_validation_checks_totals_and_dataset_identity() -> None:
+    adjusted = DatasetCoverage(
+        symbol="TEST",
+        name=None,
+        asset_type="stock",
+        interval="1d",
+        price_basis="adjusted",
+        first_date="2026-01-02",
+        last_date="2026-01-02",
+        candle_count=1,
+        latest_imported_at=None,
+        provider="local",
+        issues=[],
+    )
+    unadjusted = adjusted.model_copy(update={"price_basis": PriceBasis.UNADJUSTED})
+    response = DatasetCoverageResponse(
+        instrument_count=1,
+        candle_count=2,
+        datasets=[adjusted, unadjusted],
+        instruments_without_data=[],
+        checks=[],
+    )
+
+    assert response.instrument_count == 1
+    with pytest.raises(ValidationError, match="candle total"):
+        DatasetCoverageResponse(
+            instrument_count=1,
+            candle_count=1,
+            datasets=[adjusted, unadjusted],
+            instruments_without_data=[],
+            checks=[],
+        )
