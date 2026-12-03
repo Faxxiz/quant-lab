@@ -47,7 +47,7 @@ The build runs the TypeScript project checks before Vite creates the bundle. No 
 
 ## Planned work
 
-Intraday imports, scanner results, portfolio displays, strategy tools, and charts are not implemented. The UI should grow alongside real, tested backend and research capabilities rather than displaying fabricated data.
+Intraday imports, portfolio displays, strategy tools, and charts are not implemented. The Market Scanner calculates SMA, EMA, RSI, and MACD from locally stored daily closes through the backend API. It displays no fabricated market values; warm-up observations appear as unavailable.
 
 ## Learn more
 

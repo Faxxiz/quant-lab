@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from backend.api.routes.data import router as data_router
 from backend.api.routes.health import router as health_router
+from backend.api.routes.scanner import router as scanner_router
 from backend.data.storage import SQLiteMarketDataStore
 
 
@@ -28,3 +29,4 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Quant Lab API", lifespan=lifespan)
 app.include_router(health_router)
 app.include_router(data_router)
+app.include_router(scanner_router)

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AppShell } from "./layouts/AppShell";
 import { MarketDataPage } from "./pages/MarketDataPage";
+import { MarketScannerPage } from "./pages/MarketScannerPage";
 
 export type AppSection =
   | "Overview"
@@ -18,6 +19,8 @@ function App() {
     <AppShell activeSection={activeSection} onNavigate={setActiveSection}>
       {activeSection === "Market Data" ? (
         <MarketDataPage />
+      ) : activeSection === "Market Scanner" ? (
+        <MarketScannerPage />
       ) : (
         <section className="upcoming-page" aria-labelledby="upcoming-title">
           <p className="eyebrow">Module roadmap</p>

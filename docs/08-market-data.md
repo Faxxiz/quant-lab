@@ -146,6 +146,48 @@ return HTTP 502.
 
 An empty result is a valid response. Reading data never triggers an import.
 
+### Technical indicators and scanner
+
+`GET /data/scanner?symbol=AAPL&interval=1d&price_basis=adjusted` calculates
+indicators from stored daily closes only. It never contacts the market data
+provider. Price basis defaults to adjusted and can be set to `unadjusted`.
+Optional `include_sma`, `include_ema`, `include_rsi`, and `include_macd` flags
+select output columns. Periods are validated from 1 to 500. Defaults are SMA 20,
+EMA 20, RSI 14, and MACD 12/26/9 (fast/slow/signal).
+
+SMA is the arithmetic mean of the current close and preceding `period-1`
+closes; it first appears at zero-based index `period-1`. EMA uses
+`alpha=2/(period+1)`, seeds with the SMA of the first `period` closes, and then
+uses `EMA[t]=alpha*close[t]+(1-alpha)*EMA[t-1]`; it first appears at
+`period-1`. RSI uses close-to-close changes, seeds average gain and loss with
+the arithmetic means of the first `period` changes, then applies Wilder's
+recurrence `(previous*(period-1)+current)/period`. Its first value appears at
+index `period`. RSI is `100 - 100/(1 + average_gain/average_loss)`; both averages
+zero yields 50, zero loss yields 100, and zero gain yields 0.
+
+MACD is the EMA(fast) minus EMA(slow), with both EMAs using the initialization
+above. Fast must be less than slow. The signal is an EMA of available MACD
+values, SMA-seeded over its first `signal_period` values. The histogram is
+MACD minus signal. MACD first appears at `slow_period-1`; signal and histogram
+first appear at `slow_period+signal_period-2`. Warm-up outputs are JSON `null`.
+No missing values are filled; model-invalid stored prices cannot be used as
+calculation inputs. Each date's result depends only on closes through that date.
+
+Each scanner row also returns an `availability` map for its selected indicator
+values. `warm_up` marks indexes before the formula's first expected result;
+`available` means a finite value was calculated; `calculation_error` means the
+series had no finite value at or after its expected start. An invalid stored
+candle causes a distinct scanner data-validation error instead of being called
+warm-up. Stored candles require a close, so a missing close cannot form a row.
+Rows only represent dates present in storage. The scanner has no exchange
+calendar and therefore cannot classify absent dates as missing trading data.
+
+The response carries instrument data, interval, selected basis, effective
+parameters, formula conventions, and chronological rows with date, close, and
+the requested indicator values. The Market Scanner page exposes the same
+settings and displays these local results. Indicators describe past prices;
+they are not trading recommendations or signals.
+
 ### Dataset coverage and quality
 
 Coverage reads instruments and candles within one SQLite read transaction. The

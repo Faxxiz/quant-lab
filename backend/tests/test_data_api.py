@@ -281,6 +281,138 @@ def test_read_endpoint_rejects_reversed_date_range(data_client) -> None:
     assert response.status_code == 422
 
 
+def test_scanner_uses_selected_local_price_basis_and_returns_metadata(
+    data_client,
+) -> None:
+    store = data_client.store
+    store.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+    rows = []
+    for index, close in enumerate([10, 11, 12, 13, 14]):
+        rows.extend(
+            [
+                Candle(
+                    symbol="TEST",
+                    interval="1d",
+                    session_date=date(2026, 1, index + 1),
+                    open=close,
+                    high=close,
+                    low=close,
+                    close=close,
+                    source="local",
+                    price_basis=PriceBasis.ADJUSTED,
+                ),
+                Candle(
+                    symbol="TEST",
+                    interval="1d",
+                    session_date=date(2026, 1, index + 1),
+                    open=close + 10,
+                    high=close + 10,
+                    low=close + 10,
+                    close=close + 10,
+                    source="local",
+                    price_basis=PriceBasis.UNADJUSTED,
+                ),
+            ]
+        )
+    store.save_candles(rows)
+
+    adjusted = request(
+        "GET",
+        "/data/scanner?symbol=TEST&sma_period=2&ema_period=2&rsi_period=2&macd_fast_period=1&macd_slow_period=2&macd_signal_period=2",
+    )
+    raw = request(
+        "GET",
+        "/data/scanner?symbol=TEST&price_basis=unadjusted&sma_period=2&include_ema=false&include_rsi=false&include_macd=false",
+    )
+
+    assert adjusted.status_code == raw.status_code == 200
+    body = adjusted.json()
+    assert [row["date"] for row in body["rows"]] == sorted(
+        row["date"] for row in body["rows"]
+    )
+    assert body["rows"][1]["sma"] == 10.5
+    assert body["rows"][2]["ema"] == 11.5
+    assert body["rows"][2]["rsi"] == 100
+    assert body["rows"][0]["macd"] is None
+    assert body["rows"][0]["availability"]["sma"] == "warm_up"
+    assert body["rows"][1]["availability"]["sma"] == "available"
+    assert body["rows"][1]["availability"]["macd_signal"] == "warm_up"
+    assert body["rows"][3]["availability"]["macd_signal"] == "available"
+    assert body["conventions"]["ema"].startswith("SMA seed")
+    assert raw.json()["rows"][1]["sma"] == 20.5
+    assert raw.json()["rows"][1]["ema"] is None
+
+
+def test_scanner_reports_invalid_stored_candles_as_data_error(data_client) -> None:
+    store = data_client.store
+    store.save_instrument(Instrument(symbol="BAD", provider_symbol="BAD"))
+    store.save_candles(
+        [
+            Candle(
+                symbol="BAD",
+                interval="1d",
+                session_date=date(2026, 1, 2),
+                open=10,
+                high=12,
+                low=9,
+                close=11,
+                source="local",
+                price_basis=PriceBasis.ADJUSTED,
+            )
+        ]
+    )
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("UPDATE candles SET close = -1 WHERE symbol = 'BAD'")
+
+    response = request("GET", "/data/scanner?symbol=BAD")
+
+    assert response.status_code == 500
+    assert "Stored candle data failed validation" in response.json()["detail"]
+
+
+def test_scanner_marks_unexpected_post_warmup_gaps_as_calculation_errors(
+    data_client, monkeypatch
+) -> None:
+    store = data_client.store
+    store.save_instrument(Instrument(symbol="GAP", provider_symbol="GAP"))
+    store.save_candles(
+        [
+            Candle(
+                symbol="GAP",
+                interval="1d",
+                session_date=date(2026, 1, day),
+                open=10 + day,
+                high=10 + day,
+                low=10 + day,
+                close=10 + day,
+                source="local",
+                price_basis=PriceBasis.ADJUSTED,
+            )
+            for day in (1, 2, 3)
+        ]
+    )
+    monkeypatch.setattr(
+        "backend.api.routes.scanner.sma", lambda closes, period: [None] * len(closes)
+    )
+
+    response = request(
+        "GET",
+        "/data/scanner?symbol=GAP&sma_period=2&include_ema=false&include_rsi=false&include_macd=false",
+    )
+
+    assert response.status_code == 200
+    statuses = [row["availability"]["sma"] for row in response.json()["rows"]]
+    assert statuses == ["warm_up", "calculation_error", "calculation_error"]
+
+
+def test_scanner_validates_parameters_and_unknown_instrument(data_client) -> None:
+    assert request("GET", "/data/scanner?symbol=MISSING").status_code == 404
+    assert request("GET", "/data/scanner?symbol=X&sma_period=0").status_code == 422
+    assert (
+        request("GET", "/data/scanner?symbol=X&macd_fast_period=26").status_code == 422
+    )
+
+
 def test_import_rejects_provider_data_outside_requested_range(data_client) -> None:
     class OutOfRangeProvider(StubProvider):
         def fetch_history(self, instrument, interval, start, end):

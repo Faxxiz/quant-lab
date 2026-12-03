@@ -3,7 +3,7 @@ import type { AppSection } from "../../App";
 const sections: { name: AppSection; icon: string; available: boolean }[] = [
   { name: "Overview", icon: "◫", available: false },
   { name: "Market Data", icon: "▤", available: true },
-  { name: "Market Scanner", icon: "⌕", available: false },
+  { name: "Market Scanner", icon: "⌕", available: true },
   { name: "Strategy Lab", icon: "⌘", available: false },
   { name: "Backtesting", icon: "↗", available: false },
   { name: "Paper Trading", icon: "▱", available: false },

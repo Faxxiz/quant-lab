@@ -9,6 +9,44 @@ export type Instrument = {
 
 export type PriceBasis = "adjusted" | "unadjusted";
 
+export type ScannerParameters = {
+  sma_period: number | null;
+  ema_period: number | null;
+  rsi_period: number | null;
+  macd_fast_period: number | null;
+  macd_slow_period: number | null;
+  macd_signal_period: number | null;
+};
+
+export type ScannerRow = {
+  date: string;
+  close: number;
+  sma: number | null;
+  ema: number | null;
+  rsi: number | null;
+  macd: number | null;
+  macd_signal: number | null;
+  macd_histogram: number | null;
+  availability: Record<
+    "sma" | "ema" | "rsi" | "macd" | "macd_signal" | "macd_histogram",
+    "available" | "warm_up" | "calculation_error" | null
+  >;
+};
+
+export type ScannerResponse = {
+  instrument: Instrument;
+  interval: "1d";
+  price_basis: PriceBasis;
+  parameters: ScannerParameters;
+  conventions: {
+    ema: string;
+    rsi: string;
+    macd: string;
+    missing_values: string;
+  };
+  rows: ScannerRow[];
+};
+
 export type Candle = {
   symbol: string;
   interval: string;
@@ -111,6 +149,37 @@ type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isScannerRow(value: unknown): value is ScannerRow {
+  if (
+    !isRecord(value) ||
+    !isDateString(value.date) ||
+    !isFiniteNumber(value.close) ||
+    !isRecord(value.availability)
+  ) {
+    return false;
+  }
+  const availability = value.availability;
+  const keys = [
+    "sma",
+    "ema",
+    "rsi",
+    "macd",
+    "macd_signal",
+    "macd_histogram",
+  ] as const;
+  return keys.every((key) => {
+    const indicatorValue = value[key];
+    const status = availability[key];
+    return (
+      (indicatorValue === null || isFiniteNumber(indicatorValue)) &&
+      (status === null ||
+        status === "available" ||
+        status === "warm_up" ||
+        status === "calculation_error")
+    );
+  });
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -366,6 +435,46 @@ export async function fetchCandles(
     throw new Error("Market data API returned an unexpected candles response.");
   }
   return data;
+}
+
+export async function fetchScanner(
+  symbol: string,
+  priceBasis: PriceBasis,
+  options: {
+    include_sma: boolean;
+    include_ema: boolean;
+    include_rsi: boolean;
+    include_macd: boolean;
+    sma_period: number;
+    ema_period: number;
+    rsi_period: number;
+    macd_fast_period: number;
+    macd_slow_period: number;
+    macd_signal_period: number;
+  },
+  signal?: AbortSignal,
+): Promise<ScannerResponse> {
+  const params = new URLSearchParams({
+    symbol,
+    interval: "1d",
+    price_basis: priceBasis,
+  });
+  for (const [key, value] of Object.entries(options))
+    params.set(key, String(value));
+  const value = await requestJson(`/api/data/scanner?${params}`, { signal });
+  if (
+    !isRecord(value) ||
+    !isInstrument(value.instrument) ||
+    value.interval !== "1d" ||
+    value.price_basis !== priceBasis ||
+    !isRecord(value.parameters) ||
+    !isRecord(value.conventions) ||
+    !Array.isArray(value.rows) ||
+    !value.rows.every(isScannerRow)
+  ) {
+    throw new Error("Market data API returned an unexpected scanner response.");
+  }
+  return value as unknown as ScannerResponse;
 }
 
 export async function importHistory(
