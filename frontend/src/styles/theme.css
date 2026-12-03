@@ -66,7 +66,7 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 .table-scroll:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 ::selection {
@@ -121,7 +121,7 @@ select:focus-visible,
 }
 .sidebar-caption,
 .eyebrow {
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -304,7 +304,7 @@ h3 {
 }
 .page-description {
   margin: 0;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 14px;
 }
 .panel {
@@ -336,7 +336,7 @@ h3 {
   border: 1px solid #33413a;
   border-radius: 8px;
   background: #17201c;
-  color: var(--accent);
+  color: var(--brand);
   font-size: 19px;
 }
 .connection-symbol.is-bad {
@@ -481,29 +481,11 @@ h3 {
 .compact-field {
   display: grid;
   min-width: 0;
-  gap: 7px;
-  color: #a0aab1;
-  font-size: 12px;
-  font-weight: 550;
-}
-.field-label input,
-.field-label select,
-.compact-field select {
-  width: 100%;
-  min-width: 0;
-  height: 39px;
-  padding: 0 10px;
-  border: 1px solid #30383e;
-  border-radius: 5px;
-  background: var(--surface-input);
-  color: #d6dde1;
-  font-size: 13px;
-}
-.field-label input::placeholder {
-  color: #58636a;
-}
-.field-label input[type="date"] {
-  color-scheme: dark;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 .form-hint {
   margin: 10px 0 0;
@@ -559,19 +541,16 @@ h3 {
   gap: 9px;
 }
 .compact-field {
-  gap: 5px;
+  gap: 6px;
   color: #87929a;
   font-size: 11px;
 }
-.compact-field select {
-  width: auto;
-  min-width: 145px;
-  height: 36px;
-  padding-inline: 9px 26px;
-  font-size: 12px;
+.history-controls > .compact-field {
+  width: 11rem;
+  min-width: 0;
 }
-.compact-field select:disabled {
-  opacity: 0.55;
+.history-controls > .compact-field:first-child {
+  width: 14rem;
 }
 .table-scroll {
   min-width: 0;
@@ -650,13 +629,13 @@ h3 {
 .coverage-subline {
   display: block;
   margin-top: 4px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 11px;
   white-space: normal;
 }
 .coverage-checks {
   margin-top: 16px;
-  color: var(--muted);
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -815,9 +794,7 @@ h3 {
   .button {
     min-height: 42px;
   }
-  .field-label input,
-  .field-label select,
-  .compact-field select {
+  .field-label input {
     min-height: 42px;
   }
 }
@@ -854,8 +831,9 @@ h3 {
   .compact-field {
     flex: 1;
   }
-  .compact-field select {
-    width: 100%;
+  .history-controls > .compact-field,
+  .history-controls > .compact-field:first-child {
+    width: auto;
   }
   .section-meta {
     white-space: normal;

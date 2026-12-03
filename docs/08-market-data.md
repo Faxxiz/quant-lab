@@ -151,6 +151,15 @@ An empty result is a valid response. Reading data never triggers an import.
 `GET /data/scanner?symbol=AAPL&interval=1d&price_basis=adjusted` calculates
 indicators from stored daily closes only. It never contacts the market data
 provider. Price basis defaults to adjusted and can be set to `unadjusted`.
+Optional inclusive `start` and `end` dates filter displayed rows; `sort_by`
+accepts `date`, `close`, and the calculated indicator fields. `sort_direction`
+is `asc` or `desc`. Date defaults to descending. Indicator sort values that are
+null (including warm-up and calculation-error rows) sort last in either
+direction; equal values use ascending date as a stable tie-breaker. `page`
+defaults to 1 and `page_size` defaults to 50 (maximum 500). The response includes
+`total_rows`, the effective page and page size, and the effective sort settings;
+an out-of-range page is clamped to the last available page (or page 1 for an
+empty result).
 Optional `include_sma`, `include_ema`, `include_rsi`, and `include_macd` flags
 select output columns. Periods are validated from 1 to 500. Defaults are SMA 20,
 EMA 20, RSI 14, and MACD 12/26/9 (fast/slow/signal).
@@ -183,10 +192,13 @@ Rows only represent dates present in storage. The scanner has no exchange
 calendar and therefore cannot classify absent dates as missing trading data.
 
 The response carries instrument data, interval, selected basis, effective
-parameters, formula conventions, and chronological rows with date, close, and
-the requested indicator values. The Market Scanner page exposes the same
-settings and displays these local results. Indicators describe past prices;
-they are not trading recommendations or signals.
+parameters, formula conventions, pagination metadata, and rows with date, close,
+and the requested indicator values. Indicators are calculated over the full
+chronological history for the selected symbol and basis before date filtering,
+sorting, and pagination, so a displayed range does not reset warm-up. The Market
+Scanner page exposes these filters and displays one bounded page of local
+results. Indicators describe past prices; they are not trading recommendations
+or signals.
 
 ### Dataset coverage and quality
 

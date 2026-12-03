@@ -45,6 +45,30 @@ export type ScannerResponse = {
     missing_values: string;
   };
   rows: ScannerRow[];
+  total_rows: number;
+  page: number;
+  page_size: number;
+  sort_by: ScannerSortBy;
+  sort_direction: "asc" | "desc";
+};
+
+export type ScannerSortBy =
+  | "date"
+  | "close"
+  | "sma"
+  | "ema"
+  | "rsi"
+  | "macd"
+  | "macd_signal"
+  | "macd_histogram";
+
+export type ScannerQuery = {
+  start: string;
+  end: string;
+  sort_by: ScannerSortBy;
+  sort_direction: "asc" | "desc";
+  page: number;
+  page_size: number;
 };
 
 export type Candle = {
@@ -452,6 +476,7 @@ export async function fetchScanner(
     macd_slow_period: number;
     macd_signal_period: number;
   },
+  query: ScannerQuery,
   signal?: AbortSignal,
 ): Promise<ScannerResponse> {
   const params = new URLSearchParams({
@@ -461,6 +486,8 @@ export async function fetchScanner(
   });
   for (const [key, value] of Object.entries(options))
     params.set(key, String(value));
+  for (const [key, value] of Object.entries(query))
+    if (value !== "") params.set(key, String(value));
   const value = await requestJson(`/api/data/scanner?${params}`, { signal });
   if (
     !isRecord(value) ||
@@ -470,7 +497,22 @@ export async function fetchScanner(
     !isRecord(value.parameters) ||
     !isRecord(value.conventions) ||
     !Array.isArray(value.rows) ||
-    !value.rows.every(isScannerRow)
+    !value.rows.every(isScannerRow) ||
+    !Number.isInteger(value.total_rows) ||
+    !Number.isInteger(value.page) ||
+    !Number.isInteger(value.page_size) ||
+    typeof value.sort_by !== "string" ||
+    ![
+      "date",
+      "close",
+      "sma",
+      "ema",
+      "rsi",
+      "macd",
+      "macd_signal",
+      "macd_histogram",
+    ].includes(value.sort_by) ||
+    (value.sort_direction !== "asc" && value.sort_direction !== "desc")
   ) {
     throw new Error("Market data API returned an unexpected scanner response.");
   }

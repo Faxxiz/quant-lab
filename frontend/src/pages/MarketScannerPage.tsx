@@ -6,9 +6,32 @@ import {
   type PriceBasis,
   type ScannerResponse,
   type ScannerRow,
+  type ScannerSortBy,
 } from "../api/market-data";
-import { Button } from "../components/ui/Button";
+import { Button } from "../components/ui/ActionButton";
 import { Notice } from "../components/ui/Notice";
+import { DatePickerField } from "../components/forms/DatePickerField";
+import { InstrumentCombobox } from "../components/forms/InstrumentCombobox";
+import {
+  SelectField,
+  type SelectOption,
+} from "../components/forms/SelectField";
+import { NumberField } from "../components/ui/number-field";
+import { assetTypeLabel, priceBasisLabel } from "../lib/market-data-labels";
+import { Checkbox } from "../components/ui/checkbox";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "../components/ui/tooltip";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../components/ui/table";
 
 const initialOptions = {
   include_sma: true,
@@ -69,29 +92,49 @@ function IndicatorCell({ row, name }: { row: ScannerRow; name: ValueName }) {
   const availability = row.availability[name];
   if (availability === "warm_up") {
     return (
-      <td>
-        <span
-          className="availability-tag availability-warmup"
-          title="Not enough earlier candles to calculate this value"
-        >
-          Warm-up
-        </span>
-      </td>
+      <TableCell>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                tabIndex={0}
+                className="availability-tag availability-warmup"
+              />
+            }
+          >
+            Warm-up
+          </TooltipTrigger>
+          <TooltipContent>
+            Not enough earlier candles to calculate this value.
+          </TooltipContent>
+        </Tooltip>
+      </TableCell>
     );
   }
   if (availability === "calculation_error" || value === null) {
     return (
-      <td>
-        <span
-          className="availability-tag availability-error"
-          title="A value was expected but the calculation did not produce one"
-        >
-          Calc issue
-        </span>
-      </td>
+      <TableCell>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                tabIndex={0}
+                className="availability-tag availability-error"
+              />
+            }
+          >
+            Calc issue
+          </TooltipTrigger>
+          <TooltipContent>
+            A value was expected but the calculation did not produce one.
+          </TooltipContent>
+        </Tooltip>
+      </TableCell>
     );
   }
-  return <td className={valueTone(name, value)}>{display(value)}</td>;
+  return (
+    <TableCell className={valueTone(name, value)}>{display(value)}</TableCell>
+  );
 }
 
 export function MarketScannerPage() {
@@ -99,12 +142,29 @@ export function MarketScannerPage() {
   const [instrumentsLoading, setInstrumentsLoading] = useState(true);
   const [symbol, setSymbol] = useState("");
   const [basis, setBasis] = useState<PriceBasis>("adjusted");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [sortBy, setSortBy] = useState<ScannerSortBy>("date");
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const [options, setOptions] = useState(initialOptions);
   const [result, setResult] = useState<ScannerResponse | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [loadedKey, setLoadedKey] = useState("");
-  const requestKey = JSON.stringify([symbol, basis, options, refresh]);
+  const requestKey = JSON.stringify([
+    symbol,
+    basis,
+    options,
+    start,
+    end,
+    sortBy,
+    sortDirection,
+    page,
+    pageSize,
+    refresh,
+  ]);
   const loading = instrumentsLoading || (!!symbol && loadedKey !== requestKey);
 
   useEffect(() => {
@@ -113,7 +173,8 @@ export function MarketScannerPage() {
       .then((items) => {
         if (controller.signal.aborted) return;
         setInstruments(items);
-        setSymbol((current) => current || items[0]?.symbol || "");
+        const firstSymbol = items[0]?.symbol || "";
+        setSymbol((current) => current || firstSymbol);
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted)
@@ -132,10 +193,24 @@ export function MarketScannerPage() {
   useEffect(() => {
     if (!symbol) return;
     const controller = new AbortController();
-    fetchScanner(symbol, basis, options, controller.signal)
+    fetchScanner(
+      symbol,
+      basis,
+      options,
+      {
+        start,
+        end,
+        sort_by: sortBy,
+        sort_direction: sortDirection,
+        page,
+        page_size: pageSize,
+      },
+      controller.signal,
+    )
       .then((data) => {
         if (!controller.signal.aborted) {
           setResult(data);
+          if (data.page !== page) setPage(data.page);
           setError("");
         }
       })
@@ -151,17 +226,49 @@ export function MarketScannerPage() {
         if (!controller.signal.aborted) setLoadedKey(requestKey);
       });
     return () => controller.abort();
-  }, [symbol, basis, options, refresh, requestKey]);
+  }, [
+    symbol,
+    basis,
+    options,
+    start,
+    end,
+    sortBy,
+    sortDirection,
+    page,
+    pageSize,
+    refresh,
+    requestKey,
+  ]);
 
-  const setPeriod = (key: keyof typeof initialOptions, value: string) => {
-    const parsed = Number(value);
-    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 500)
-      setOptions((current) => ({ ...current, [key]: parsed }));
+  const updateOptions = (
+    update: (current: typeof options) => typeof options,
+  ) => {
+    setPage(1);
+    setOptions(update);
+  };
+
+  const setPeriod = (key: keyof typeof initialOptions, value: number) => {
+    if (Number.isInteger(value) && value >= 1 && value <= 500)
+      updateOptions((current) => ({ ...current, [key]: value }));
   };
 
   const activeIndicators: IndicatorName[] = (
     ["sma", "ema", "rsi", "macd"] as const
   ).filter((name) => options[`include_${name}`]);
+  const sortOptions: SelectOption[] = [
+    { value: "date", label: "Date" },
+    { value: "close", label: "Close" },
+    ...(options.include_sma ? [{ value: "sma", label: "SMA" }] : []),
+    ...(options.include_ema ? [{ value: "ema", label: "EMA" }] : []),
+    ...(options.include_rsi ? [{ value: "rsi", label: "RSI" }] : []),
+    ...(options.include_macd
+      ? [
+          { value: "macd", label: "MACD" },
+          { value: "macd_signal", label: "Signal" },
+          { value: "macd_histogram", label: "Histogram" },
+        ]
+      : []),
+  ];
   const rowsWithCalculationIssues =
     result?.rows.filter((row) =>
       activeIndicators.some((name) => {
@@ -193,38 +300,85 @@ export function MarketScannerPage() {
 
       <section className="scanner-workspace" aria-label="Scanner settings">
         <div className="scanner-selection">
-          <label className="scanner-field scanner-instrument-field">
-            <span>Instrument</span>
-            <select
-              value={symbol}
-              onChange={(event) => setSymbol(event.target.value)}
-            >
-              {instruments.length === 0 ? (
-                <option value="">No stored instruments</option>
-              ) : (
-                instruments.map((item) => (
-                  <option key={item.symbol} value={item.symbol}>
-                    {item.symbol}
-                    {item.name ? ` · ${item.name}` : ""}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          <label className="scanner-field scanner-basis-field">
-            <span>Price basis</span>
-            <select
-              value={basis}
-              onChange={(event) => setBasis(event.target.value as PriceBasis)}
-            >
-              <option value="adjusted">Adjusted</option>
-              <option value="unadjusted">Unadjusted</option>
-            </select>
-          </label>
+          <InstrumentCombobox
+            label="Instrument"
+            value={symbol}
+            instruments={instruments}
+            onValueChange={(value) => {
+              setPage(1);
+              setSymbol(value);
+            }}
+            className="scanner-instrument-field"
+          />
+          <SelectField
+            label="Price basis"
+            value={basis}
+            onValueChange={(value) => {
+              setPage(1);
+              setBasis(value as PriceBasis);
+            }}
+            options={[
+              { value: "adjusted", label: "Adjusted" },
+              { value: "unadjusted", label: "Unadjusted" },
+            ]}
+            className="scanner-basis-field"
+          />
           <div className="scanner-selection-meta">
             <span>Interval</span>
             <strong>Daily</strong>
           </div>
+        </div>
+
+        <div className="scanner-filters" aria-label="Filter and sort results">
+          <DatePickerField
+            label="From"
+            value={start}
+            onChange={(value) => {
+              setPage(1);
+              setStart(value);
+            }}
+          />
+          <DatePickerField
+            label="To"
+            value={end}
+            onChange={(value) => {
+              setPage(1);
+              setEnd(value);
+            }}
+          />
+          <SelectField
+            label="Sort by"
+            value={sortBy}
+            options={sortOptions}
+            onValueChange={(value) => {
+              setPage(1);
+              setSortBy(value as ScannerSortBy);
+            }}
+          />
+          <SelectField
+            label="Direction"
+            value={sortDirection}
+            options={[
+              { value: "desc", label: "Descending" },
+              { value: "asc", label: "Ascending" },
+            ]}
+            onValueChange={(value) => {
+              setPage(1);
+              setSortDirection(value as "asc" | "desc");
+            }}
+          />
+          <SelectField
+            label="Rows"
+            value={String(pageSize)}
+            options={[25, 50, 100, 250].map((size) => ({
+              value: String(size),
+              label: String(size),
+            }))}
+            onValueChange={(value) => {
+              setPage(1);
+              setPageSize(Number(value));
+            }}
+          />
         </div>
 
         <div className="scanner-config-header">
@@ -254,15 +408,28 @@ export function MarketScannerPage() {
               >
                 <legend>
                   <label>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={options[enabledKey]}
-                      onChange={(event) =>
-                        setOptions((current) => ({
+                      aria-label={`Enable ${name.toUpperCase()}`}
+                      onCheckedChange={(checked) => {
+                        if (
+                          checked !== true &&
+                          ((name === "sma" && sortBy === "sma") ||
+                            (name === "ema" && sortBy === "ema") ||
+                            (name === "rsi" && sortBy === "rsi") ||
+                            (name === "macd" &&
+                              [
+                                "macd",
+                                "macd_signal",
+                                "macd_histogram",
+                              ].includes(sortBy)))
+                        )
+                          setSortBy("date");
+                        updateOptions((current) => ({
                           ...current,
-                          [enabledKey]: event.target.checked,
-                        }))
-                      }
+                          [enabledKey]: checked === true,
+                        }));
+                      }}
                     />
                     <span>{name.toUpperCase()}</span>
                   </label>
@@ -272,14 +439,13 @@ export function MarketScannerPage() {
                   {periodKeys.map((key) => (
                     <label className="period-field" key={key}>
                       <span>{periodLabels[key]}</span>
-                      <input
-                        aria-label={`${name.toUpperCase()} ${periodLabels[key]} period`}
-                        type="number"
-                        min="1"
-                        max="500"
+                      <NumberField
+                        label={`${name.toUpperCase()} ${periodLabels[key]} period`}
                         value={options[key]}
+                        min={1}
+                        max={500}
                         disabled={!options[enabledKey]}
-                        onChange={(event) => setPeriod(key, event.target.value)}
+                        onValueChange={(value) => setPeriod(key, value)}
                       />
                     </label>
                   ))}
@@ -304,23 +470,25 @@ export function MarketScannerPage() {
       )}
       {!loading && !error && symbol && result?.rows.length === 0 && (
         <Notice tone="info">
-          No {basis} daily candles are stored for {symbol}.
+          No {priceBasisLabel(basis).toLowerCase()} daily candles match the
+          current filters for {symbol}.
         </Notice>
       )}
 
-      {!loading && !error && result && result.rows.length > 0 && (
+      {!loading && !error && symbol && result && result.rows.length > 0 && (
         <section className="scanner-results" aria-label="Indicator results">
           <div className="scanner-results-header">
             <div>
               <h2>
                 {result.instrument.symbol}
                 <span>
-                  {result.instrument.name || result.instrument.asset_type}
+                  {result.instrument.name ||
+                    assetTypeLabel(result.instrument.asset_type)}
                 </span>
               </h2>
               <p>
-                {result.rows.length.toLocaleString()} stored candles ·{" "}
-                {result.price_basis} prices
+                {result.total_rows.toLocaleString()} matching candles ·{" "}
+                {priceBasisLabel(result.price_basis)} prices
               </p>
             </div>
             <div
@@ -343,6 +511,34 @@ export function MarketScannerPage() {
               </span>
             </div>
           </div>
+          <div className="scanner-pagination" aria-label="Result pages">
+            <span>
+              Page {result.page} of{" "}
+              {Math.max(1, Math.ceil(result.total_rows / result.page_size))}
+            </span>
+            <Button
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1 || loading}
+            >
+              Previous
+            </Button>
+            <Button
+              onClick={() =>
+                setPage((current) =>
+                  Math.min(
+                    Math.ceil(result.total_rows / result.page_size),
+                    current + 1,
+                  ),
+                )
+              }
+              disabled={
+                page >= Math.ceil(result.total_rows / result.page_size) ||
+                loading
+              }
+            >
+              Next
+            </Button>
+          </div>
           {rowsWithCalculationIssues > 0 && (
             <Notice tone="error">
               {rowsWithCalculationIssues} row(s) had an indicator value missing
@@ -351,40 +547,43 @@ export function MarketScannerPage() {
             </Notice>
           )}
           <div className="table-scroll scanner-table-scroll" tabIndex={0}>
-            <table className="scanner-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Close</th>
+            <Table
+              className="scanner-table"
+              containerClassName="overflow-visible"
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Close</TableHead>
                   {options.include_sma && (
-                    <th>
+                    <TableHead>
                       SMA <small>{options.sma_period}</small>
-                    </th>
+                    </TableHead>
                   )}
                   {options.include_ema && (
-                    <th>
+                    <TableHead>
                       EMA <small>{options.ema_period}</small>
-                    </th>
+                    </TableHead>
                   )}
                   {options.include_rsi && (
-                    <th>
+                    <TableHead>
                       RSI <small>{options.rsi_period}</small>
-                    </th>
+                    </TableHead>
                   )}
                   {options.include_macd && (
                     <>
-                      <th>MACD</th>
-                      <th>Signal</th>
-                      <th>Histogram</th>
+                      <TableHead>MACD</TableHead>
+                      <TableHead>Signal</TableHead>
+                      <TableHead>Histogram</TableHead>
                     </>
                   )}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {result.rows.map((row) => (
-                  <tr key={row.date}>
-                    <td>{row.date}</td>
-                    <td>{display(row.close)}</td>
+                  <TableRow key={row.date}>
+                    <TableCell>{row.date}</TableCell>
+                    <TableCell>{display(row.close)}</TableCell>
                     {options.include_sma && (
                       <IndicatorCell row={row} name="sma" />
                     )}
@@ -401,10 +600,10 @@ export function MarketScannerPage() {
                         <IndicatorCell row={row} name="macd_histogram" />
                       </>
                     )}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           <p className="scanner-source-note">
             Values use candles present in local storage. No missing sessions are

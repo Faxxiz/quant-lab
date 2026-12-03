@@ -10,10 +10,23 @@ import {
   type CoverageResponse,
   type PriceBasis,
 } from "../api/market-data";
-import { Button } from "../components/ui/Button";
+import { Button } from "../components/ui/ActionButton";
 import { DatasetOverview } from "../components/data/DatasetOverview";
 import { Notice } from "../components/ui/Notice";
 import { StatusBadge } from "../components/ui/StatusBadge";
+import { Input } from "../components/ui/input";
+import { DatePickerField } from "../components/forms/DatePickerField";
+import { InstrumentCombobox } from "../components/forms/InstrumentCombobox";
+import { SelectField } from "../components/forms/SelectField";
+import { priceBasisLabel } from "../lib/market-data-labels";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../components/ui/table";
 
 type ApiState =
   | { status: "loading" }
@@ -44,6 +57,7 @@ function MarketDataPage() {
   const [assetType, setAssetType] = useState<Instrument["asset_type"]>("stock");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [dateRangeError, setDateRangeError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,6 +157,15 @@ function MarketDataPage() {
 
   async function handleImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!startDate || !endDate) {
+      setDateRangeError("Choose a start and end date.");
+      return;
+    }
+    if (endDate < startDate) {
+      setDateRangeError("End date must be on or after the start date.");
+      return;
+    }
+    setDateRangeError("");
     const symbol = symbolInput.trim().toUpperCase();
     setImporting(true);
     setImportFailed(false);
@@ -264,7 +287,8 @@ function MarketDataPage() {
         <form className="import-form" onSubmit={handleImport}>
           <label className="field-label">
             Symbol
-            <input
+            <Input
+              className="h-9 bg-input/20"
               required
               maxLength={32}
               value={symbolInput}
@@ -273,38 +297,37 @@ function MarketDataPage() {
               autoComplete="off"
             />
           </label>
-          <label className="field-label">
-            Asset type
-            <select
-              value={assetType}
-              onChange={(event) =>
-                setAssetType(event.target.value as Instrument["asset_type"])
-              }
-            >
-              <option value="stock">Stock</option>
-              <option value="etf">ETF</option>
-              <option value="index">Index</option>
-              <option value="crypto">Cryptocurrency</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Start date
-            <input
-              required
-              type="date"
-              value={startDate}
-              onChange={(event) => setStartDate(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            End date
-            <input
-              required
-              type="date"
-              value={endDate}
-              onChange={(event) => setEndDate(event.target.value)}
-            />
-          </label>
+          <SelectField
+            label="Asset type"
+            value={assetType}
+            onValueChange={(value) =>
+              setAssetType(value as Instrument["asset_type"])
+            }
+            options={[
+              { value: "stock", label: "Stock" },
+              { value: "etf", label: "ETF" },
+              { value: "index", label: "Index" },
+              { value: "crypto", label: "Cryptocurrency" },
+            ]}
+          />
+          <DatePickerField
+            label="Start date"
+            value={startDate}
+            onChange={(value) => {
+              setStartDate(value);
+              setDateRangeError("");
+            }}
+            error={dateRangeError}
+          />
+          <DatePickerField
+            label="End date"
+            value={endDate}
+            onChange={(value) => {
+              setEndDate(value);
+              setDateRangeError("");
+            }}
+            error={dateRangeError}
+          />
           <Button variant="primary" type="submit" disabled={importing}>
             {importing ? (
               <>
@@ -342,46 +365,35 @@ function MarketDataPage() {
             <h2 id="history-title">Daily candles</h2>
           </div>
           <div className="history-controls">
-            <label className="compact-field">
-              Instrument
-              <select
-                value={selectedSymbol}
-                disabled={instruments.length === 0}
-                onChange={(event) => {
-                  setCandles([]);
-                  setDataMessage("");
-                  setDataLoading(true);
-                  setSelectedSymbol(event.target.value);
-                }}
-              >
-                {instruments.length === 0 ? (
-                  <option value="">No instruments</option>
-                ) : (
-                  instruments.map((instrument) => (
-                    <option key={instrument.symbol} value={instrument.symbol}>
-                      {instrument.symbol}
-                      {instrument.name ? ` · ${instrument.name}` : ""}
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
-            <label className="compact-field">
-              Price basis
-              <select
-                value={priceBasis}
-                disabled={instruments.length === 0}
-                onChange={(event) => {
-                  setCandles([]);
-                  setDataMessage("");
-                  setDataLoading(true);
-                  setPriceBasis(event.target.value as PriceBasis);
-                }}
-              >
-                <option value="adjusted">Adjusted</option>
-                <option value="unadjusted">Unadjusted</option>
-              </select>
-            </label>
+            <InstrumentCombobox
+              label="Instrument"
+              value={selectedSymbol}
+              instruments={instruments}
+              disabled={instruments.length === 0}
+              className="compact-field"
+              onValueChange={(value) => {
+                setCandles([]);
+                setDataMessage("");
+                setDataLoading(true);
+                setSelectedSymbol(value);
+              }}
+            />
+            <SelectField
+              label="Price basis"
+              value={priceBasis}
+              disabled={instruments.length === 0}
+              className="compact-field"
+              onValueChange={(value) => {
+                setCandles([]);
+                setDataMessage("");
+                setDataLoading(true);
+                setPriceBasis(value as PriceBasis);
+              }}
+              options={[
+                { value: "adjusted", label: "Adjusted" },
+                { value: "unadjusted", label: "Unadjusted" },
+              ]}
+            />
           </div>
         </div>
 
@@ -398,40 +410,51 @@ function MarketDataPage() {
             aria-label="Daily candle history"
             tabIndex={0}
           >
-            <table className="candle-table">
-              <thead>
-                <tr>
-                  <th scope="col">Session date</th>
-                  <th scope="col">Open</th>
-                  <th scope="col">High</th>
-                  <th scope="col">Low</th>
-                  <th scope="col">Close</th>
-                  <th scope="col">Volume</th>
-                  <th scope="col">Basis</th>
-                  <th scope="col">Source</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table
+              className="candle-table"
+              containerClassName="overflow-visible"
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Session date</TableHead>
+                  <TableHead scope="col">Open</TableHead>
+                  <TableHead scope="col">High</TableHead>
+                  <TableHead scope="col">Low</TableHead>
+                  <TableHead scope="col">Close</TableHead>
+                  <TableHead scope="col">Volume</TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Basis
+                  </TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Source
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {visibleCandles.map((candle) => (
-                  <tr
+                  <TableRow
                     key={`${candle.symbol}-${candle.interval}-${candle.price_basis}-${candle.session_date}`}
                   >
-                    <td className="date-cell">
+                    <TableCell className="date-cell">
                       {candle.session_date ?? candle.timestamp_utc}
-                    </td>
-                    <td>{formatNumber(candle.open)}</td>
-                    <td>{formatNumber(candle.high)}</td>
-                    <td>{formatNumber(candle.low)}</td>
-                    <td>{formatNumber(candle.close)}</td>
-                    <td>{candle.volume?.toLocaleString() ?? "—"}</td>
-                    <td>
-                      <span className="basis-tag">{candle.price_basis}</span>
-                    </td>
-                    <td>{candle.source}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{formatNumber(candle.open)}</TableCell>
+                    <TableCell>{formatNumber(candle.high)}</TableCell>
+                    <TableCell>{formatNumber(candle.low)}</TableCell>
+                    <TableCell>{formatNumber(candle.close)}</TableCell>
+                    <TableCell>
+                      {candle.volume?.toLocaleString() ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-left">
+                      <span className="basis-tag">
+                        {priceBasisLabel(candle.price_basis)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-left">{candle.source}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         ) : (
           <div className="empty-state">

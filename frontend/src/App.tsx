@@ -1,7 +1,17 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { AppShell } from "./layouts/AppShell";
-import { MarketDataPage } from "./pages/MarketDataPage";
-import { MarketScannerPage } from "./pages/MarketScannerPage";
+import { TooltipProvider } from "./components/ui/tooltip";
+
+const MarketDataPage = lazy(() =>
+  import("./pages/MarketDataPage").then((module) => ({
+    default: module.MarketDataPage,
+  })),
+);
+const MarketScannerPage = lazy(() =>
+  import("./pages/MarketScannerPage").then((module) => ({
+    default: module.MarketScannerPage,
+  })),
+);
 
 export type AppSection =
   | "Overview"
@@ -16,23 +26,33 @@ function App() {
   const [activeSection, setActiveSection] = useState<AppSection>("Market Data");
 
   return (
-    <AppShell activeSection={activeSection} onNavigate={setActiveSection}>
-      {activeSection === "Market Data" ? (
-        <MarketDataPage />
-      ) : activeSection === "Market Scanner" ? (
-        <MarketScannerPage />
-      ) : (
-        <section className="upcoming-page" aria-labelledby="upcoming-title">
-          <p className="eyebrow">Module roadmap</p>
-          <h1 id="upcoming-title">{activeSection}</h1>
-          <p className="upcoming-copy">
-            This module is upcoming. Market Data is the only available workspace
-            in this sprint.
-          </p>
-          <span className="badge badge-muted">UPCOMING</span>
-        </section>
-      )}
-    </AppShell>
+    <TooltipProvider>
+      <AppShell activeSection={activeSection} onNavigate={setActiveSection}>
+        <Suspense
+          fallback={
+            <div className="loading-state" role="status">
+              Opening workspace…
+            </div>
+          }
+        >
+          {activeSection === "Market Data" ? (
+            <MarketDataPage />
+          ) : activeSection === "Market Scanner" ? (
+            <MarketScannerPage />
+          ) : (
+            <section className="upcoming-page" aria-labelledby="upcoming-title">
+              <p className="eyebrow">Module roadmap</p>
+              <h1 id="upcoming-title">{activeSection}</h1>
+              <p className="upcoming-copy">
+                This module is upcoming. Market Data is the only available
+                workspace in this sprint.
+              </p>
+              <span className="badge badge-muted">UPCOMING</span>
+            </section>
+          )}
+        </Suspense>
+      </AppShell>
+    </TooltipProvider>
   );
 }
 

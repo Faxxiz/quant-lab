@@ -1,6 +1,15 @@
 import type { CoverageResponse } from "../../api/market-data";
 import { Notice } from "../ui/Notice";
 import { StatusBadge } from "../ui/StatusBadge";
+import { assetTypeLabel, priceBasisLabel } from "../../lib/market-data-labels";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "../ui/table";
 
 type DatasetOverviewProps = {
   coverage: CoverageResponse | null;
@@ -57,20 +66,35 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
             aria-label="Dataset coverage"
             tabIndex={0}
           >
-            <table className="candle-table coverage-table">
-              <thead>
-                <tr>
-                  <th scope="col">Instrument</th>
-                  <th scope="col">Interval</th>
-                  <th scope="col">Basis</th>
-                  <th scope="col">Stored dates</th>
-                  <th scope="col">Candles</th>
-                  <th scope="col">Latest import</th>
-                  <th scope="col">Provider/source</th>
-                  <th scope="col">Basic checks</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table
+              className="candle-table coverage-table"
+              containerClassName="overflow-visible"
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Instrument</TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Interval
+                  </TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Basis
+                  </TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Stored dates
+                  </TableHead>
+                  <TableHead scope="col">Candles</TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Latest import
+                  </TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Provider/source
+                  </TableHead>
+                  <TableHead scope="col" className="text-left">
+                    Basic checks
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {coverage.datasets.map((dataset) => {
                   const issueCount = dataset.issues.reduce(
                     (total, issue) => total + issue.count,
@@ -81,32 +105,40 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
                       ? `${dataset.first_date} – ${dataset.last_date}`
                       : "No valid date range";
                   return (
-                    <tr
+                    <TableRow
                       key={`${dataset.symbol}-${dataset.interval}-${dataset.price_basis}`}
                     >
-                      <td>
+                      <TableCell>
                         {dataset.symbol}
                         <small className="coverage-subline">
                           {dataset.name
-                            ? `${dataset.name} · ${dataset.asset_type}`
-                            : dataset.asset_type}
+                            ? `${dataset.name} · ${assetTypeLabel(dataset.asset_type)}`
+                            : assetTypeLabel(dataset.asset_type)}
                         </small>
-                      </td>
-                      <td>{dataset.interval}</td>
-                      <td>
-                        <span className="basis-tag">{dataset.price_basis}</span>
-                      </td>
-                      <td>{dateRange}</td>
-                      <td>{dataset.candle_count.toLocaleString()}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell className="text-left">
+                        {dataset.interval}
+                      </TableCell>
+                      <TableCell className="text-left">
+                        <span className="basis-tag">
+                          {priceBasisLabel(dataset.price_basis)}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-left">{dateRange}</TableCell>
+                      <TableCell>
+                        {dataset.candle_count.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-left">
                         {dataset.latest_imported_at
                           ? new Date(
                               dataset.latest_imported_at,
                             ).toLocaleString()
                           : "No import record"}
-                      </td>
-                      <td>{dataset.provider ?? "—"}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell className="text-left">
+                        {dataset.provider ?? "—"}
+                      </TableCell>
+                      <TableCell className="text-left">
                         <StatusBadge tone={issueCount ? "bad" : "good"}>
                           {issueCount
                             ? `${issueCount} check failure${issueCount === 1 ? "" : "s"}`
@@ -123,12 +155,12 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
                               .join(" · ")}
                           </small>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           {coverage.instruments_without_data.length > 0 && (
             <p className="form-hint">

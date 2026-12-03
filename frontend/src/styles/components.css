@@ -1,0 +1,67 @@
+@layer components {
+  .number-field-group {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr) 1.75rem;
+    min-width: 0;
+    height: 2.25rem;
+    overflow: hidden;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 0.1rem);
+    background: color-mix(in oklch, var(--input), transparent 68%);
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .number-field-group:focus-within {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring), transparent 72%);
+  }
+
+  .number-field-stepper {
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .number-field-stepper:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--foreground), transparent 93%);
+    color: var(--foreground);
+  }
+
+  .number-field-stepper:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .number-field-stepper svg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  .number-field-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    border-inline: 1px solid color-mix(in oklch, var(--border), transparent 45%);
+    outline: 0;
+    background: transparent;
+    color: var(--foreground);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8125rem;
+  }
+
+  .number-field[data-disabled="true"] .number-field-group {
+    opacity: 0.55;
+  }
+
+  @media (max-width: 720px) {
+    .number-field-group {
+      height: 42px;
+    }
+  }
+}

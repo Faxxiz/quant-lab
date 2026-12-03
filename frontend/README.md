@@ -2,6 +2,20 @@
 
 The frontend is a React + TypeScript application served and built with Vite. It shows whether the local FastAPI backend is reachable and includes a small daily market history view. New imports use adjusted OHLC; stored candles can be viewed using the adjusted or unadjusted basis, and import counts/time are shown after completion. It is not a trading dashboard and has no charts or strategy tools.
 
+## UI foundations
+
+The shared interface uses shadcn/ui source components backed by Base UI and
+Tailwind CSS v4. Component configuration lives in `components.json`; reusable
+primitives are in `src/components/ui`, composed form controls are in
+`src/components/forms`, and dark semantic tokens are in
+`src/styles/tokens.css`. Existing page layout CSS remains in place during the
+incremental migration.
+
+Date pickers use local calendar dates and convert to/from `YYYY-MM-DD` without
+UTC timestamp conversion, preserving the date-only API contract. Add shadcn
+components with `pnpm exec shadcn add <component>` from this directory and keep
+component dependencies scoped to components that are actually used.
+
 ## Backend status check
 
 `src/api/health.ts` sends `GET /api/health` and checks the HTTP status and required JSON fields. `src/App.tsx` displays the result. While running in development, Vite proxies `/api/*` to `http://127.0.0.1:8000` and removes the `/api` prefix, so the backend receives `GET /health`.

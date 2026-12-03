@@ -1,3 +1,4 @@
+from datetime import date
 from math import isfinite
 from typing import Annotated, Literal
 
@@ -11,6 +12,10 @@ from backend.data.storage import SQLiteMarketDataStore
 
 router = APIRouter(prefix="/data/scanner", tags=["market scanner"])
 Availability = Literal["available", "warm_up", "calculation_error"]
+SortBy = Literal[
+    "date", "close", "sma", "ema", "rsi", "macd", "macd_signal", "macd_histogram"
+]
+SortDirection = Literal["asc", "desc"]
 
 
 class IndicatorParameters(BaseModel):
@@ -50,6 +55,11 @@ class ScannerResponse(BaseModel):
     parameters: IndicatorParameters
     conventions: IndicatorConventions
     rows: list[ScannerRow]
+    total_rows: int
+    page: int
+    page_size: int
+    sort_by: SortBy
+    sort_direction: SortDirection
 
 
 @router.get("", response_model=ScannerResponse)
@@ -69,7 +79,15 @@ async def scan_instrument(
     macd_fast_period: Annotated[int, Query(ge=1, le=500)] = 12,
     macd_slow_period: Annotated[int, Query(ge=2, le=500)] = 26,
     macd_signal_period: Annotated[int, Query(ge=1, le=500)] = 9,
+    start: date | None = None,
+    end: date | None = None,
+    sort_by: SortBy = "date",
+    sort_direction: SortDirection = "desc",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> ScannerResponse:
+    if start is not None and end is not None and start > end:
+        raise HTTPException(status_code=422, detail="start must be on or before end")
     if include_macd and macd_fast_period >= macd_slow_period:
         raise HTTPException(
             status_code=422,
@@ -162,6 +180,32 @@ async def scan_instrument(
                 availability={name: availability(name, index) for name in series},
             )
         )
+    # Indicators above use the complete chronological series. Apply display
+    # filtering and pagination only after every row has its full-history values.
+    rows = [
+        row
+        for row in rows
+        if (start is None or date.fromisoformat(row.date) >= start)
+        and (end is None or date.fromisoformat(row.date) <= end)
+    ]
+    total_rows = len(rows)
+    if sort_by == "date":
+        rows.sort(key=lambda row: row.date, reverse=sort_direction == "desc")
+    else:
+        # Stable passes keep nulls last in both directions and dates ascending
+        # as the deterministic tie-breaker for equal non-null indicator values.
+        value_rows = [row for row in rows if getattr(row, sort_by) is not None]
+        null_rows = [row for row in rows if getattr(row, sort_by) is None]
+        value_rows.sort(key=lambda row: row.date)
+        value_rows.sort(
+            key=lambda row: getattr(row, sort_by),
+            reverse=sort_direction == "desc",
+        )
+        null_rows.sort(key=lambda row: row.date)
+        rows = value_rows + null_rows
+    page_count = (total_rows + page_size - 1) // page_size
+    page = min(page, max(page_count, 1))
+    rows = rows[(page - 1) * page_size : page * page_size]
     return ScannerResponse(
         instrument=instrument.model_dump(mode="json"),
         interval=CandleInterval.DAILY,
@@ -190,4 +234,9 @@ async def scan_instrument(
             ),
         ),
         rows=rows,
+        total_rows=total_rows,
+        page=page,
+        page_size=page_size,
+        sort_by=sort_by,
+        sort_direction=sort_direction,
     )
