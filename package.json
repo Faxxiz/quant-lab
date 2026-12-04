@@ -4,6 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "concurrently --no-color --kill-others --names backend,frontend \"cd backend && uv run uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000\" \"pnpm --dir frontend dev\"",
+    "test:backend": "uv run --directory backend pytest",
+    "lint:backend": "uv run --directory backend ruff check .",
+    "test:frontend": "pnpm --dir frontend test",
+    "lint:frontend": "pnpm --dir frontend lint",
+    "typecheck": "pnpm --dir frontend typecheck",
+    "build": "pnpm --dir frontend build",
+    "e2e": "bash scripts/e2e.sh",
+    "check": "pnpm run test:backend && pnpm run lint:backend && pnpm run test:frontend && pnpm run lint:frontend && pnpm run typecheck && pnpm run build && pnpm run e2e",
     "prepare": "husky"
   },
   "devDependencies": {

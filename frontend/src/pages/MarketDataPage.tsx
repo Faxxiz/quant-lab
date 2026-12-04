@@ -1,15 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { fetchHealth } from "../api/health";
+import { useState, type FormEvent } from "react";
 import {
-  fetchCoverage,
-  fetchCandles,
-  fetchInstruments,
-  importHistory,
-  type Candle,
-  type Instrument,
-  type CoverageResponse,
-  type PriceBasis,
-} from "../api/market-data";
+  useCandlesQuery,
+  useCoverageQuery,
+  useHealthQuery,
+  useImportHistoryMutation,
+  useInstrumentsQuery,
+} from "../api/queries";
+import type { Instrument, PriceBasis } from "../api/market-data";
 import { Button } from "../components/ui/ActionButton";
 import { DatasetOverview } from "../components/data/DatasetOverview";
 import { Notice } from "../components/ui/Notice";
@@ -28,29 +25,23 @@ import {
   TableRow,
 } from "../components/ui/table";
 
-type ApiState =
-  | { status: "loading" }
-  | { status: "connected" }
-  | { status: "disconnected"; message: string };
-
 function formatNumber(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
 }
 
 function MarketDataPage() {
-  const [apiState, setApiState] = useState<ApiState>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const healthQuery = useHealthQuery();
+  const instrumentsQuery = useInstrumentsQuery();
+  const coverageQuery = useCoverageQuery();
+  const instruments = instrumentsQuery.data ?? [];
   const [selectedSymbol, setSelectedSymbol] = useState("");
   const [priceBasis, setPriceBasis] = useState<PriceBasis>("adjusted");
-  const [candles, setCandles] = useState<Candle[]>([]);
-  const [dataRefresh, setDataRefresh] = useState(0);
-  const [coverage, setCoverage] = useState<CoverageResponse | null>(null);
-  const [coverageLoading, setCoverageLoading] = useState(true);
-  const [coverageError, setCoverageError] = useState("");
-  const [dataMessage, setDataMessage] = useState("");
-  const [dataLoading, setDataLoading] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const symbol = selectedSymbol || instruments[0]?.symbol || "";
+  const candlesQuery = useCandlesQuery(symbol, priceBasis);
+  const importMutation = useImportHistoryMutation();
+  const coverage = coverageQuery.data;
+  const candles = candlesQuery.data ?? [];
+  const importing = importMutation.isPending;
   const [importMessage, setImportMessage] = useState("");
   const [importFailed, setImportFailed] = useState(false);
   const [symbolInput, setSymbolInput] = useState("");
@@ -59,101 +50,7 @@ function MarketDataPage() {
   const [endDate, setEndDate] = useState("");
   const [dateRangeError, setDateRangeError] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then(() => {
-        if (!controller.signal.aborted) setApiState({ status: "connected" });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setApiState({
-          status: "disconnected",
-          message:
-            error instanceof Error
-              ? error.message
-              : "An unexpected error occurred.",
-        });
-      });
-    return () => controller.abort();
-  }, [attempt]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchInstruments(controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        setInstruments(items);
-        setDataMessage("");
-        if (items[0]) {
-          setDataLoading(true);
-          setSelectedSymbol((current) => current || items[0].symbol);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setDataMessage(
-            error instanceof Error
-              ? error.message
-              : "Could not load instruments.",
-          );
-        }
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchCoverage(controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          setCoverage(result);
-          setCoverageError("");
-        }
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setCoverageError(
-            error instanceof Error
-              ? error.message
-              : "Could not load dataset coverage.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setCoverageLoading(false);
-      });
-    return () => controller.abort();
-  }, [dataRefresh]);
-
-  useEffect(() => {
-    if (!selectedSymbol) return;
-    const controller = new AbortController();
-    fetchCandles(selectedSymbol, priceBasis, controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setCandles(items);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setDataMessage(
-            error instanceof Error ? error.message : "Could not load candles.",
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setDataLoading(false);
-      });
-    return () => controller.abort();
-  }, [selectedSymbol, priceBasis, dataRefresh]);
-
-  const visibleCandles = useMemo(
-    () =>
-      candles.filter(
-        (candle) =>
-          candle.symbol === selectedSymbol && candle.price_basis === priceBasis,
-      ),
-    [candles, selectedSymbol, priceBasis],
-  );
+  const visibleCandles = candles;
 
   async function handleImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -167,40 +64,30 @@ function MarketDataPage() {
     }
     setDateRangeError("");
     const symbol = symbolInput.trim().toUpperCase();
-    setImporting(true);
     setImportFailed(false);
-    setDataLoading(true);
     setImportMessage("Importing historical data…");
     try {
-      const result = await importHistory({
+      const result = await importMutation.mutateAsync({
         symbol,
         asset_type: assetType,
         start: startDate,
         end: endDate,
         interval: "1d",
       });
-      setCoverageLoading(true);
-      setDataRefresh((current) => current + 1);
-      const items = await fetchInstruments();
-      setInstruments(items);
       setSelectedSymbol(result.symbol);
       setPriceBasis(result.price_basis);
       setImportMessage(
         `${result.candles_received} adjusted candles received · ${result.candles_inserted} inserted · ${result.candles_updated} updated · ${result.candles_unchanged} unchanged. Source: ${result.source}. Imported ${new Date(result.imported_at).toLocaleString()}.`,
       );
-      setDataMessage("");
     } catch (error) {
       setImportFailed(true);
       setImportMessage(
         error instanceof Error ? error.message : "The import failed.",
       );
-      setDataLoading(false);
-    } finally {
-      setImporting(false);
     }
   }
 
-  const connected = apiState.status === "connected";
+  const connected = healthQuery.isSuccess;
   const instrumentLabel =
     instruments.length === 1
       ? "1 instrument"
@@ -220,15 +107,9 @@ function MarketDataPage() {
           </p>
         </div>
         <StatusBadge
-          tone={
-            apiState.status === "loading"
-              ? "pending"
-              : connected
-                ? "good"
-                : "bad"
-          }
+          tone={healthQuery.isPending ? "pending" : connected ? "good" : "bad"}
         >
-          {apiState.status === "loading"
+          {healthQuery.isPending
             ? "Checking API"
             : connected
               ? "API connected"
@@ -242,7 +123,7 @@ function MarketDataPage() {
       >
         <div className="connection-copy">
           <span
-            className={`connection-symbol ${connected ? "is-good" : apiState.status === "disconnected" ? "is-bad" : ""}`}
+            className={`connection-symbol ${connected ? "is-good" : healthQuery.isError ? "is-bad" : ""}`}
             aria-hidden="true"
           >
             ⌁
@@ -250,11 +131,13 @@ function MarketDataPage() {
           <div>
             <h2 id="connection-title">Local backend</h2>
             <p>
-              {apiState.status === "loading"
+              {healthQuery.isPending
                 ? "Checking whether the local API is reachable…"
                 : connected
                   ? "The local API is responding and ready for data requests."
-                  : apiState.message}
+                  : healthQuery.error instanceof Error
+                    ? healthQuery.error.message
+                    : "The local API could not be reached."}
             </p>
           </div>
         </div>
@@ -262,14 +145,14 @@ function MarketDataPage() {
           <code>127.0.0.1:8000</code>
           <Button
             onClick={() => {
-              setApiState({ status: "loading" });
-              setAttempt((value) => value + 1);
-              setCoverageLoading(true);
-              setDataRefresh((value) => value + 1);
+              void healthQuery.refetch();
+              void instrumentsQuery.refetch();
+              void coverageQuery.refetch();
+              if (symbol) void candlesQuery.refetch();
             }}
-            disabled={apiState.status === "loading"}
+            disabled={healthQuery.isFetching}
           >
-            {apiState.status === "loading" ? "Checking…" : "Retry connection"}
+            {healthQuery.isFetching ? "Checking…" : "Retry connection"}
           </Button>
         </div>
       </section>
@@ -353,9 +236,13 @@ function MarketDataPage() {
       </section>
 
       <DatasetOverview
-        coverage={coverage}
-        loading={coverageLoading}
-        error={coverageError}
+        coverage={coverage ?? null}
+        loading={coverageQuery.isPending}
+        error={
+          coverageQuery.error instanceof Error
+            ? coverageQuery.error.message
+            : ""
+        }
       />
 
       <section className="panel history-panel" aria-labelledby="history-title">
@@ -367,14 +254,11 @@ function MarketDataPage() {
           <div className="history-controls">
             <InstrumentCombobox
               label="Instrument"
-              value={selectedSymbol}
+              value={symbol}
               instruments={instruments}
               disabled={instruments.length === 0}
               className="compact-field"
               onValueChange={(value) => {
-                setCandles([]);
-                setDataMessage("");
-                setDataLoading(true);
                 setSelectedSymbol(value);
               }}
             />
@@ -384,9 +268,6 @@ function MarketDataPage() {
               disabled={instruments.length === 0}
               className="compact-field"
               onValueChange={(value) => {
-                setCandles([]);
-                setDataMessage("");
-                setDataLoading(true);
                 setPriceBasis(value as PriceBasis);
               }}
               options={[
@@ -397,8 +278,14 @@ function MarketDataPage() {
           </div>
         </div>
 
-        {dataMessage && <Notice tone="error">{dataMessage}</Notice>}
-        {dataLoading ? (
+        {candlesQuery.isError && (
+          <Notice tone="error">
+            {candlesQuery.error instanceof Error
+              ? candlesQuery.error.message
+              : "Could not load candles."}
+          </Notice>
+        )}
+        {candlesQuery.isPending ? (
           <div className="loading-state" role="status">
             <span className="spinner" aria-hidden="true" />
             Loading stored candles…
@@ -462,13 +349,13 @@ function MarketDataPage() {
               ▤
             </span>
             <h3>
-              {selectedSymbol
+              {symbol
                 ? "No daily history stored"
                 : "No instruments in the local store"}
             </h3>
             <p>
-              {selectedSymbol
-                ? `There are no ${priceBasis} daily candles stored for ${selectedSymbol}. Import a date range above to add history.`
+              {symbol
+                ? `There are no ${priceBasis} daily candles stored for ${symbol}. Import a date range above to add history.`
                 : "Import a symbol and date range above to begin building your local history."}
             </p>
           </div>

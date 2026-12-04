@@ -29,6 +29,8 @@ coverage.xml
 coverage/
 *.cover
 .hypothesis/
+/frontend/test-results/
+/frontend/playwright-report/
 
 # Local environment and machine-specific files
 .env

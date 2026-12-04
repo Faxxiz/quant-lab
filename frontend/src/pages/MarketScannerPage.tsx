@@ -1,13 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  fetchInstruments,
-  fetchScanner,
-  type Instrument,
-  type PriceBasis,
-  type ScannerResponse,
-  type ScannerRow,
-  type ScannerSortBy,
-} from "../api/market-data";
+  useInstrumentsQuery,
+  useScannerQuery,
+  type ScannerSelection,
+} from "../api/queries";
+import type { PriceBasis, ScannerRow, ScannerSortBy } from "../api/market-data";
 import { Button } from "../components/ui/ActionButton";
 import { Notice } from "../components/ui/Notice";
 import { DatePickerField } from "../components/forms/DatePickerField";
@@ -68,6 +65,20 @@ const periodLabels: Record<string, string> = {
 
 function display(value: number) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+}
+
+function describeSelection(selection: ScannerSelection) {
+  const { options, query } = selection;
+  const enabled =
+    (["sma", "ema", "rsi", "macd"] as const)
+      .filter((name) => options[`include_${name}`])
+      .map((name) => {
+        if (name === "macd")
+          return `MACD ${options.macd_fast_period}/${options.macd_slow_period}/${options.macd_signal_period}`;
+        return `${name.toUpperCase()} ${options[`${name}_period`]}`;
+      })
+      .join(", ") || "no indicators";
+  return `${selection.symbol} · ${priceBasisLabel(selection.basis)} · ${query.start || "all dates"} to ${query.end || "latest"} · ${enabled} · ${query.sort_by} ${query.sort_direction} · page ${query.page} (${query.page_size} rows)`;
 }
 
 function valueTone(name: ValueName, value: number): string {
@@ -138,8 +149,8 @@ function IndicatorCell({ row, name }: { row: ScannerRow; name: ValueName }) {
 }
 
 export function MarketScannerPage() {
-  const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [instrumentsLoading, setInstrumentsLoading] = useState(true);
+  const instrumentsQuery = useInstrumentsQuery();
+  const instruments = instrumentsQuery.data || [];
   const [symbol, setSymbol] = useState("");
   const [basis, setBasis] = useState<PriceBasis>("adjusted");
   const [start, setStart] = useState("");
@@ -149,96 +160,33 @@ export function MarketScannerPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [options, setOptions] = useState(initialOptions);
-  const [result, setResult] = useState<ScannerResponse | null>(null);
-  const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [loadedKey, setLoadedKey] = useState("");
-  const requestKey = JSON.stringify([
-    symbol,
+  const activeSymbol = symbol || instruments[0]?.symbol || "";
+
+  const scannerSelection: ScannerSelection = {
+    symbol: activeSymbol,
     basis,
     options,
-    start,
-    end,
-    sortBy,
-    sortDirection,
-    page,
-    pageSize,
+    query: {
+      start,
+      end,
+      sort_by: sortBy,
+      sort_direction: sortDirection,
+      page,
+      page_size: pageSize,
+    },
     refresh,
-  ]);
-  const loading = instrumentsLoading || (!!symbol && loadedKey !== requestKey);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchInstruments(controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return;
-        setInstruments(items);
-        const firstSymbol = items[0]?.symbol || "";
-        setSymbol((current) => current || firstSymbol);
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Could not load stored instruments.",
-          );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setInstrumentsLoading(false);
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    if (!symbol) return;
-    const controller = new AbortController();
-    fetchScanner(
-      symbol,
-      basis,
-      options,
-      {
-        start,
-        end,
-        sort_by: sortBy,
-        sort_direction: sortDirection,
-        page,
-        page_size: pageSize,
-      },
-      controller.signal,
-    )
-      .then((data) => {
-        if (!controller.signal.aborted) {
-          setResult(data);
-          if (data.page !== page) setPage(data.page);
-          setError("");
-        }
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Could not calculate indicators.",
-          );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadedKey(requestKey);
-      });
-    return () => controller.abort();
-  }, [
-    symbol,
-    basis,
-    options,
-    start,
-    end,
-    sortBy,
-    sortDirection,
-    page,
-    pageSize,
-    refresh,
-    requestKey,
-  ]);
+  };
+  const scannerQuery = useScannerQuery(
+    scannerSelection,
+    !instrumentsQuery.isPending,
+  );
+  const result = scannerQuery.data?.response;
+  const displayedOptions = scannerQuery.data?.selection.options ?? options;
+  const loading = instrumentsQuery.isPending || scannerQuery.isFetching;
+  const error = instrumentsQuery.error ?? scannerQuery.error;
+  const errorMessage =
+    error instanceof Error ? error.message : "Could not load scanner data.";
 
   const updateOptions = (
     update: (current: typeof options) => typeof options,
@@ -252,9 +200,6 @@ export function MarketScannerPage() {
       updateOptions((current) => ({ ...current, [key]: value }));
   };
 
-  const activeIndicators: IndicatorName[] = (
-    ["sma", "ema", "rsi", "macd"] as const
-  ).filter((name) => options[`include_${name}`]);
   const sortOptions: SelectOption[] = [
     { value: "date", label: "Date" },
     { value: "close", label: "Close" },
@@ -271,13 +216,19 @@ export function MarketScannerPage() {
   ];
   const rowsWithCalculationIssues =
     result?.rows.filter((row) =>
-      activeIndicators.some((name) => {
-        const keys: ValueName[] =
-          name === "macd" ? ["macd", "macd_signal", "macd_histogram"] : [name];
-        return keys.some(
-          (key) => row.availability[key] === "calculation_error",
-        );
-      }),
+      (Object.keys(indicatorLabels) as IndicatorName[]).some(
+        (name) =>
+          displayedOptions[`include_${name}`] &&
+          (() => {
+            const keys: ValueName[] =
+              name === "macd"
+                ? ["macd", "macd_signal", "macd_histogram"]
+                : [name];
+            return keys.some(
+              (key) => row.availability[key] === "calculation_error",
+            );
+          })(),
+      ),
     ).length ?? 0;
 
   return (
@@ -292,7 +243,7 @@ export function MarketScannerPage() {
         </div>
         <Button
           onClick={() => setRefresh((value) => value + 1)}
-          disabled={!symbol || loading}
+          disabled={!activeSymbol || scannerQuery.isFetching}
         >
           Refresh data
         </Button>
@@ -302,7 +253,7 @@ export function MarketScannerPage() {
         <div className="scanner-selection">
           <InstrumentCombobox
             label="Instrument"
-            value={symbol}
+            value={activeSymbol}
             instruments={instruments}
             onValueChange={(value) => {
               setPage(1);
@@ -456,26 +407,33 @@ export function MarketScannerPage() {
         </div>
       </section>
 
-      {!loading && error && <Notice tone="error">{error}</Notice>}
-      {loading && (
-        <Notice tone="info">
-          Loading locally stored candles and calculating indicators…
+      {instrumentsQuery.isError && <Notice tone="error">{errorMessage}</Notice>}
+      {(loading || scannerQuery.isPlaceholderData) && (
+        <Notice tone={scannerQuery.isError ? "error" : "info"}>
+          {result && scannerQuery.isPlaceholderData
+            ? `${scannerQuery.isError ? "Could not load" : "Loading"} ${describeSelection(scannerSelection)}. Showing previous results for ${describeSelection(scannerQuery.data.selection)}.`
+            : "Loading locally stored candles and calculating indicators…"}
         </Notice>
       )}
-      {!instrumentsLoading && !loading && !error && !symbol && (
+      {scannerQuery.isError && <Notice tone="error">{errorMessage}</Notice>}
+      {!instrumentsQuery.isPending && !loading && !error && !activeSymbol && (
         <Notice tone="info">
           No instruments are stored yet. Import daily history from Market Data
           first.
         </Notice>
       )}
-      {!loading && !error && symbol && result?.rows.length === 0 && (
-        <Notice tone="info">
-          No {priceBasisLabel(basis).toLowerCase()} daily candles match the
-          current filters for {symbol}.
-        </Notice>
-      )}
+      {!scannerQuery.isPlaceholderData &&
+        !loading &&
+        !error &&
+        activeSymbol &&
+        result?.rows.length === 0 && (
+          <Notice tone="info">
+            No {priceBasisLabel(basis).toLowerCase()} daily candles match the
+            current filters for {activeSymbol}.
+          </Notice>
+        )}
 
-      {!loading && !error && symbol && result && result.rows.length > 0 && (
+      {result && result.rows.length > 0 && (
         <section className="scanner-results" aria-label="Indicator results">
           <div className="scanner-results-header">
             <div>
@@ -555,22 +513,22 @@ export function MarketScannerPage() {
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead>Close</TableHead>
-                  {options.include_sma && (
+                  {displayedOptions.include_sma && (
                     <TableHead>
-                      SMA <small>{options.sma_period}</small>
+                      SMA <small>{displayedOptions.sma_period}</small>
                     </TableHead>
                   )}
-                  {options.include_ema && (
+                  {displayedOptions.include_ema && (
                     <TableHead>
-                      EMA <small>{options.ema_period}</small>
+                      EMA <small>{displayedOptions.ema_period}</small>
                     </TableHead>
                   )}
-                  {options.include_rsi && (
+                  {displayedOptions.include_rsi && (
                     <TableHead>
-                      RSI <small>{options.rsi_period}</small>
+                      RSI <small>{displayedOptions.rsi_period}</small>
                     </TableHead>
                   )}
-                  {options.include_macd && (
+                  {displayedOptions.include_macd && (
                     <>
                       <TableHead>MACD</TableHead>
                       <TableHead>Signal</TableHead>
@@ -584,16 +542,16 @@ export function MarketScannerPage() {
                   <TableRow key={row.date}>
                     <TableCell>{row.date}</TableCell>
                     <TableCell>{display(row.close)}</TableCell>
-                    {options.include_sma && (
+                    {displayedOptions.include_sma && (
                       <IndicatorCell row={row} name="sma" />
                     )}
-                    {options.include_ema && (
+                    {displayedOptions.include_ema && (
                       <IndicatorCell row={row} name="ema" />
                     )}
-                    {options.include_rsi && (
+                    {displayedOptions.include_rsi && (
                       <IndicatorCell row={row} name="rsi" />
                     )}
-                    {options.include_macd && (
+                    {displayedOptions.include_macd && (
                       <>
                         <IndicatorCell row={row} name="macd" />
                         <IndicatorCell row={row} name="macd_signal" />

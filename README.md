@@ -21,7 +21,7 @@ Implemented today:
 - A basic frontend form to import a requested symbol/date range and inspect stored candles by price basis.
 - Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 
-Not implemented: intraday imports, research calculations, authentication, broker integration, trading, or frontend automated tests.
+Not implemented: intraday imports, research calculations, authentication, broker integration, or trading. Local frontend coverage uses Vitest, React Testing Library, and Playwright; see [Local validation](#local-validation).
 
 ## Technology
 
@@ -174,3 +174,23 @@ The frontend has linting and a TypeScript-plus-Vite build; it does not currently
 ## Security and development limits
 
 The app currently binds the backend to loopback (`127.0.0.1`) for local development and has no authentication. Do not expose it to an untrusted network. The data importer contacts Yahoo only when explicitly requested. Downloaded data remains local and must not be redistributed; review Yahoo's terms. No real capital, leverage, or live execution is part of development. Future financial calculations must live in tested project code; an LLM must not calculate or execute trades. Research code must guard against look-ahead bias, data leakage, survivorship bias, and overfitting. Do not add paid services, cloud services, or subscriptions without explicit approval.
+
+# Local validation
+
+Run the full deterministic local validation suite from the repository root:
+
+```bash
+pnpm check
+```
+
+It runs backend pytest and Ruff, frontend Vitest and ESLint, TypeScript checks,
+the production build, and Playwright E2E tests. The E2E command starts a
+dedicated backend entry point with a deterministic provider and a fresh SQLite
+database under the system temporary directory; it removes that database when
+the run ends. E2E requires Playwright Chromium and its Linux libraries to be
+installed locally (`pnpm --dir frontend exec playwright install chromium` and,
+on Linux, `pnpm --dir frontend exec playwright install-deps chromium`).
+
+Run one suite with `pnpm test:backend`, `pnpm lint:backend`,
+`pnpm test:frontend`, `pnpm lint:frontend`, `pnpm typecheck`, `pnpm build`, or
+`pnpm e2e`.

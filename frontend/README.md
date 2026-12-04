@@ -50,14 +50,27 @@ Start the development server:
 pnpm dev
 ```
 
-Run linting and create a production bundle:
+Run the frontend suites:
 
 ```bash
 pnpm lint
+pnpm typecheck
+pnpm test
+pnpm e2e
 pnpm build
 ```
 
-The build runs the TypeScript project checks before Vite creates the bundle. No frontend automated test command is currently configured.
+Unit and component tests use Vitest, React Testing Library, user-event, and MSW.
+Playwright tests start the frontend and an isolated FastAPI E2E entry point.
+The E2E server requires `QUANT_LAB_E2E_DATABASE_PATH`; use the root `pnpm e2e`
+command, which creates and removes a unique database in the system temporary
+directory. The E2E app refuses the normal development database and overrides
+the import provider with deterministic local candles, so browser tests never
+contact Yahoo Finance.
+
+The production build runs the TypeScript project checks before Vite creates the
+bundle. `pnpm test` runs only local frontend tests and does not call external
+services.
 
 ## Planned work
 
