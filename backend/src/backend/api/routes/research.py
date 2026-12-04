@@ -1,7 +1,14 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from starlette.concurrency import run_in_threadpool
 
+from backend.data.backtesting import (
+    ENGINE_VERSION,
+    BacktestRequest,
+    BacktestValidationError,
+    run_backtest,
+)
 from backend.data.research import (
     DatasetSnapshot,
     DatasetSnapshotRequest,
@@ -15,12 +22,77 @@ from backend.data.research import (
     SnapshotIntegrityError,
     SQLiteResearchStore,
 )
+from backend.data.strategies import SQLiteStrategyStore
 
 router = APIRouter(prefix="/research", tags=["research readiness"])
 
 
 async def get_research_store(request: Request) -> SQLiteResearchStore:
     return request.app.state.research_store
+
+
+async def get_strategy_store(request: Request) -> SQLiteStrategyStore:
+    return request.app.state.strategy_store
+
+
+@router.post(
+    "/backtests", response_model=ResearchRunRecord, status_code=status.HTTP_201_CREATED
+)
+async def create_backtest(
+    payload: BacktestRequest,
+    store: Annotated[SQLiteResearchStore, Depends(get_research_store)],
+    strategies: Annotated[SQLiteStrategyStore, Depends(get_strategy_store)],
+) -> ResearchRunRecord:
+    """Run against verified local snapshot data and an exact saved revision."""
+    try:
+        snapshot = store.get_snapshot(payload.snapshot_id)
+    except SnapshotIntegrityError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Dataset snapshot not found")
+    strategy = strategies.get(payload.strategy_id, payload.strategy_revision)
+    if strategy is None:
+        raise HTTPException(status_code=404, detail="Strategy revision not found")
+    try:
+        result = await run_in_threadpool(
+            run_backtest, snapshot, strategy.definition, payload.configuration
+        )
+    except (BacktestValidationError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    normalized = payload.configuration.model_dump(mode="json")
+    run = store.create_run(
+        ResearchRunCreate(
+            snapshot_id=snapshot.snapshot_id,
+            strategy_id=payload.strategy_id,
+            strategy_revision=payload.strategy_revision,
+            configuration={
+                "execution": normalized,
+                "snapshot_hash": snapshot.content_hash,
+                "strategy_definition_hash": result.strategy_definition_hash,
+            },
+            engine_version=ENGINE_VERSION,
+            warnings=result.warnings,
+        )
+    )
+    store.update_run(run.run_id, ResearchRunStatusUpdate(status="queued"))
+    store.update_run(run.run_id, ResearchRunStatusUpdate(status="running"))
+    return store.update_run(
+        run.run_id,
+        ResearchRunStatusUpdate(
+            status="completed",
+            engine_version=ENGINE_VERSION,
+            validation_results={
+                "snapshot_integrity": "verified",
+                "snapshot_hash": snapshot.content_hash,
+                "strategy_revision": payload.strategy_revision,
+                "strategy_definition_hash": result.strategy_definition_hash,
+                "warmup_evaluation_count": result.warmup_evaluation_count,
+                "unevaluable_evaluation_count": result.unevaluable_evaluation_count,
+            },
+            results=result.model_dump(mode="json"),
+        ),
+    )  # type: ignore[return-value]
 
 
 @router.post(

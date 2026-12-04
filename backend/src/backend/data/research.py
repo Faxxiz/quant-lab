@@ -139,6 +139,7 @@ class ResearchRunRecord(BaseModel):
     completed_at: datetime | None
     warnings: list[str]
     validation_results: dict[str, Any]
+    results: dict[str, Any]
 
 
 class ResearchRunStatusUpdate(BaseModel):
@@ -147,6 +148,7 @@ class ResearchRunStatusUpdate(BaseModel):
     status: ResearchRunStatus
     warnings: list[str] | None = None
     validation_results: dict[str, Any] | None = None
+    results: dict[str, Any] | None = None
     engine_version: str | None = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
@@ -154,9 +156,11 @@ class ResearchRunStatusUpdate(BaseModel):
         try:
             if self.validation_results is not None:
                 canonical_json(self.validation_results)
+            if self.results is not None:
+                canonical_json(self.results)
         except (TypeError, ValueError) as error:
             raise ValueError(
-                "validation_results must contain finite JSON values"
+                "run results and validation metadata must contain finite JSON values"
             ) from error
         return self
 
@@ -528,6 +532,9 @@ class SQLiteResearchStore:
             completed_at=row["completed_at"],
             warnings=json.loads(row["warnings_json"]),
             validation_results=json.loads(row["validation_results_json"]),
+            results=json.loads(row["results_json"])
+            if "results_json" in row.keys()
+            else {},
         )
 
     def create_run(self, request: ResearchRunCreate) -> ResearchRunRecord:
@@ -539,8 +546,8 @@ class SQLiteResearchStore:
                     """INSERT INTO research_runs(
                         snapshot_id, strategy_id, strategy_revision, configuration_json,
                         engine_version, status, created_at, warnings_json,
-                        validation_results_json
-                    ) VALUES(?, ?, ?, ?, ?, 'created', ?, ?, '{}')""",
+                        validation_results_json, results_json
+                    ) VALUES(?, ?, ?, ?, ?, 'created', ?, ?, '{}', '{}')""",
                     (
                         request.snapshot_id,
                         request.strategy_id,
@@ -627,10 +634,13 @@ class SQLiteResearchStore:
             if update.validation_results is not None:
                 validation_json = canonical_json(update.validation_results)
             engine_version = update.engine_version or row["engine_version"]
+            results_json = row["results_json"] if "results_json" in row.keys() else "{}"
+            if update.results is not None:
+                results_json = canonical_json(update.results)
             db.execute(
                 """UPDATE research_runs SET status=?, started_at=?, completed_at=?,
-                   warnings_json=?, validation_results_json=?, engine_version=?
-                   WHERE run_id=?""",
+                   warnings_json=?, validation_results_json=?, engine_version=?,
+                   results_json=? WHERE run_id=?""",
                 (
                     update.status.value,
                     started_at,
@@ -638,6 +648,7 @@ class SQLiteResearchStore:
                     canonical_json(warnings),
                     validation_json,
                     engine_version,
+                    results_json,
                     run_id,
                 ),
             )

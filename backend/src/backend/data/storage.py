@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 from collections import defaultdict
@@ -98,7 +99,22 @@ class SQLiteMarketDataStore:
                 connection.execute("PRAGMA user_version = 3")
                 connection.commit()
                 current_version = 3
-            if current_version != 3:
+            if current_version == 3:
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute(
+                    "ALTER TABLE research_runs ADD COLUMN results_json "
+                    "TEXT NOT NULL DEFAULT '{}'"
+                )
+                connection.execute("PRAGMA user_version = 4")
+                connection.commit()
+                current_version = 4
+            if current_version == 4:
+                connection.execute("BEGIN IMMEDIATE")
+                SQLiteMarketDataStore._migrate_research_snapshot_metadata(connection)
+                connection.execute("PRAGMA user_version = 5")
+                connection.commit()
+                current_version = 5
+            if current_version != 5:
                 raise RuntimeError(f"Unsupported market data schema version: {version}")
             connection.execute("PRAGMA foreign_keys = ON")
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -250,6 +266,111 @@ class SQLiteMarketDataStore:
         connection.execute(
             "CREATE INDEX ix_research_runs_created ON research_runs(created_at DESC)"
         )
+
+    @staticmethod
+    def _migrate_research_snapshot_metadata(
+        connection: sqlite3.Connection,
+    ) -> None:
+        """Repair summary columns absent from some databases marked schema v4.
+
+        Snapshot manifests are the canonical source for these fields. Additive
+        columns and backfills run in the caller's transaction; malformed or
+        tampered manifests abort the migration without changing stored rows.
+        """
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type='table' AND name='dataset_snapshots'"
+        ).fetchone()
+        if table is None:
+            raise RuntimeError(
+                "Schema v4 database is missing the dataset_snapshots table"
+            )
+        runs_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_runs'"
+        ).fetchone()
+        if runs_table is None:
+            raise RuntimeError("Schema v4 database is missing the research_runs table")
+        run_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(research_runs)")
+        }
+        if "results_json" not in run_columns:
+            connection.execute(
+                "ALTER TABLE research_runs ADD COLUMN results_json "
+                "TEXT NOT NULL DEFAULT '{}'"
+            )
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(dataset_snapshots)")
+        }
+        required = {
+            "instrument_ids_json": "TEXT NOT NULL DEFAULT '[]'",
+            "start_date": "TEXT NOT NULL DEFAULT ''",
+            "end_date": "TEXT NOT NULL DEFAULT ''",
+            "interval": "TEXT NOT NULL DEFAULT ''",
+            "price_basis": "TEXT NOT NULL DEFAULT ''",
+        }
+        missing_columns = set(required) - columns
+        if not missing_columns:
+            return
+        for name, declaration in required.items():
+            if name in missing_columns:
+                connection.execute(
+                    f"ALTER TABLE dataset_snapshots ADD COLUMN {name} {declaration}"
+                )
+
+        rows = connection.execute(
+            "SELECT snapshot_id, content_hash, manifest_json FROM dataset_snapshots"
+        ).fetchall()
+        for row in rows:
+            manifest_json = row["manifest_json"]
+            if (
+                hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
+                != row["content_hash"]
+            ):
+                raise RuntimeError(
+                    "Cannot migrate dataset snapshot "
+                    f"{row['snapshot_id']}: manifest hash verification failed"
+                )
+            try:
+                manifest = json.loads(manifest_json)
+                instrument_ids = manifest["instrument_ids"]
+                start_date = manifest["start"]
+                end_date = manifest["end"]
+                interval = manifest["interval"]
+                price_basis = manifest["price_basis"]
+                if (
+                    not isinstance(instrument_ids, list)
+                    or not instrument_ids
+                    or not all(
+                        isinstance(item, int)
+                        and not isinstance(item, bool)
+                        and item > 0
+                        for item in instrument_ids
+                    )
+                    or not all(
+                        isinstance(value, str) and value
+                        for value in (start_date, end_date, interval, price_basis)
+                    )
+                ):
+                    raise ValueError("invalid snapshot metadata")
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+                raise RuntimeError(
+                    "Cannot migrate dataset snapshot "
+                    f"{row['snapshot_id']}: manifest metadata is invalid"
+                ) from error
+            connection.execute(
+                """UPDATE dataset_snapshots SET instrument_ids_json=?, start_date=?,
+                   end_date=?, interval=?, price_basis=? WHERE snapshot_id=?""",
+                (
+                    json.dumps(instrument_ids, separators=(",", ":")),
+                    start_date,
+                    end_date,
+                    interval,
+                    price_basis,
+                    row["snapshot_id"],
+                ),
+            )
 
     @staticmethod
     def _create_indexes(connection: sqlite3.Connection) -> None:
