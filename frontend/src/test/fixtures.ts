@@ -1,23 +1,40 @@
 import type { Instrument, ScannerResponse } from "../api/market-data";
 
 export const instrument: Instrument = {
+  instrument_id: 1,
   symbol: "TEST",
   name: "Test Instrument",
   asset_type: "stock",
   exchange: "TEST",
   currency: "USD",
   provider_symbol: "TEST",
+  provider_identifiers: [
+    {
+      provider_name: "stub",
+      provider_symbol: "TEST",
+      exchange_identifier: "TEST",
+    },
+  ],
 };
 
 export const otherInstrument: Instrument = {
   ...instrument,
+  instrument_id: 2,
   symbol: "OTHER",
   name: "Other Instrument",
   provider_symbol: "OTHER",
+  provider_identifiers: [
+    {
+      provider_name: "stub",
+      provider_symbol: "OTHER",
+      exchange_identifier: "TEST",
+    },
+  ],
 };
 
 export function scannerResponse(period = 20): ScannerResponse {
   return {
+    instrument_id: instrument.instrument_id,
     instrument,
     interval: "1d",
     price_basis: "adjusted",

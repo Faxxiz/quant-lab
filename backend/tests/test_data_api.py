@@ -98,17 +98,19 @@ def test_store_initializes_once_at_startup_and_keeps_unique_indexes(
             assert initialize_calls == 1
 
             store = app.state.market_data_store
-            store.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+            instrument_id = store.save_instrument(
+                Instrument(symbol="TEST", provider_symbol="TEST")
+            )
             insert = """INSERT INTO candles
-                (symbol, interval, session_date, open, high, low, close,
+                (instrument_id, symbol, interval, session_date, open, high, low, close,
                  volume, source, price_basis)
-                VALUES ('TEST', '1d', '2026-01-02', 10, 12, 9, 11,
+                VALUES (?, 'TEST', '1d', '2026-01-02', 10, 12, 9, 11,
                         100, 'test', 'adjusted')"""
             with sqlite3.connect(database_path) as connection:
-                connection.execute(insert)
+                connection.execute(insert, (instrument_id,))
             with sqlite3.connect(database_path) as connection:
                 with pytest.raises(sqlite3.IntegrityError):
-                    connection.execute(insert)
+                    connection.execute(insert, (instrument_id,))
             assert initialize_calls == 1
 
         assert not hasattr(app.state, "market_data_store")
@@ -127,6 +129,15 @@ def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     second = request("POST", "/data/import", json=payload)
 
     assert first.status_code == 200
+    assert first.json()["instrument_id"] > 0
+    assert first.json()["provider_symbol"] == "TEST"
+    assert first.json()["provider_parameters"] == {
+        "provider_name": "stub",
+        "provider_symbol": "TEST",
+        "interval": "1d",
+        "price_basis": "adjusted",
+        "parameters": {"interval": "1d"},
+    }
     assert first.json()["candles_received"] == 1
     assert first.json()["candles_inserted"] == 1
     assert first.json()["candles_updated"] == 0
@@ -134,11 +145,27 @@ def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     assert second.json()["candles_inserted"] == 0
     assert second.json()["price_basis"] == "adjusted"
     assert data_client.calls == 2
-    assert request("GET", "/data/instruments").json()[0]["symbol"] == "TEST"
+    stored_instrument = request("GET", "/data/instruments").json()[0]
+    instrument_id = stored_instrument["instrument_id"]
+    assert stored_instrument["symbol"] == "TEST"
+    assert (
+        request("GET", f"/data/candles?instrument_id={instrument_id}").json()[0][
+            "instrument_id"
+        ]
+        == instrument_id
+    )
+    assert (
+        request("GET", f"/data/scanner?instrument_id={instrument_id}").json()[
+            "instrument_id"
+        ]
+        == instrument_id
+    )
     candles = request("GET", "/data/candles?symbol=TEST").json()
     assert len(candles) == 1
     assert candles[0]["session_date"] == "2026-01-02"
     assert candles[0]["price_basis"] == "adjusted"
+    assert candles[0]["created_import_id"] == first.json()["import_id"]
+    assert candles[0]["last_updated_import_id"] == first.json()["import_id"]
     assert request("GET", "/data/imports?symbol=TEST").json()[0]["import_id"] == 2
     coverage = request("GET", "/data/coverage")
     assert coverage.status_code == 200
@@ -530,11 +557,106 @@ def test_scanner_marks_unexpected_post_warmup_gaps_as_calculation_errors(
 
 
 def test_scanner_validates_parameters_and_unknown_instrument(data_client) -> None:
+    data_client.store.save_instrument(Instrument(symbol="X", provider_symbol="X"))
     assert request("GET", "/data/scanner?symbol=MISSING").status_code == 404
     assert request("GET", "/data/scanner?symbol=X&sma_period=0").status_code == 422
     assert (
         request("GET", "/data/scanner?symbol=X&macd_fast_period=26").status_code == 422
     )
+
+
+def test_symbol_alias_is_ambiguous_but_instrument_id_is_unambiguous(
+    data_client,
+) -> None:
+    first_id = data_client.store.save_instrument(
+        Instrument(symbol="DUPE", provider_symbol="DUPE.XNAS", exchange="XNAS")
+    )
+    second_id = data_client.store.save_instrument(
+        Instrument(symbol="DUPE", provider_symbol="DUPE.XNYS", exchange="XNYS")
+    )
+
+    assert request("GET", "/data/candles?symbol=DUPE").status_code == 409
+    assert request("GET", "/data/scanner?symbol=DUPE").status_code == 409
+    assert request("GET", f"/data/candles?instrument_id={first_id}").status_code == 200
+    first = next(
+        item
+        for item in request("GET", "/data/instruments").json()
+        if item["instrument_id"] == first_id
+    )
+    assert first["symbol"] == "DUPE"
+    assert (
+        request("GET", f"/data/scanner?instrument_id={second_id}").json()[
+            "instrument_id"
+        ]
+        == second_id
+    )
+
+
+def test_ambiguous_symbol_import_is_rejected_before_provider_fetch(data_client) -> None:
+    data_client.store.save_instrument(
+        Instrument(symbol="DUPE", provider_symbol="DUPE.XNAS", exchange="XNAS")
+    )
+    data_client.store.save_instrument(
+        Instrument(symbol="DUPE", provider_symbol="DUPE.XNYS", exchange="XNYS")
+    )
+
+    response = request(
+        "POST",
+        "/data/import",
+        json={"symbol": "DUPE", "start": "2026-01-01", "end": "2026-01-05"},
+    )
+
+    assert response.status_code == 409
+    assert "instrument_id" in response.json()["detail"]
+    assert data_client.calls == 0
+
+
+def test_distinct_provider_listing_can_share_display_symbol(data_client) -> None:
+    original_id = data_client.store.save_instrument(
+        Instrument(symbol="DUPE", provider_symbol="SHARED", exchange="XNAS")
+    )
+    response = request(
+        "POST",
+        "/data/import",
+        json={
+            "symbol": "DUPE",
+            "provider_symbol": "SHARED",
+            "exchange": "XNAS",
+            "start": "2026-01-01",
+            "end": "2026-01-05",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["instrument_id"] == original_id
+    second_listing = request(
+        "POST",
+        "/data/import",
+        json={
+            "symbol": "DUPE",
+            "provider_symbol": "SHARED",
+            "exchange": "XNYS",
+            "start": "2026-01-01",
+            "end": "2026-01-05",
+        },
+    )
+    assert second_listing.status_code == 200
+    new_id = second_listing.json()["instrument_id"]
+    assert new_id != original_id
+    assert [
+        item["instrument_id"] for item in request("GET", "/data/instruments").json()
+    ] == [original_id, new_id]
+    ambiguous_mapping = request(
+        "POST",
+        "/data/import",
+        json={
+            "symbol": "DUPE",
+            "provider_symbol": "SHARED",
+            "start": "2026-01-01",
+            "end": "2026-01-05",
+        },
+    )
+    assert ambiguous_mapping.status_code == 409
 
 
 def test_import_rejects_provider_data_outside_requested_range(data_client) -> None:

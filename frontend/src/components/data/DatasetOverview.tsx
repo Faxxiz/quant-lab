@@ -18,6 +18,10 @@ type DatasetOverviewProps = {
 };
 
 function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
+  const describeInstrument = (
+    item: CoverageResponse["instruments_without_data"][number],
+  ) =>
+    `${item.symbol}${item.exchange ? ` · ${item.exchange}` : " · exchange unknown"} · ${item.provider_symbol}`;
   const duplicateIdentityCheck = coverage?.checks.find(
     (check) => check.code === "duplicate_identity",
   );
@@ -53,7 +57,7 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
           <p>
             {coverage.instruments_without_data.length > 0
               ? `No candles are stored for ${coverage.instruments_without_data
-                  .map((item) => item.symbol)
+                  .map(describeInstrument)
                   .join(", ")}. Import daily history to add coverage.`
               : "Import daily history to see locally available coverage and dataset checks."}
           </p>
@@ -106,7 +110,7 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
                       : "No valid date range";
                   return (
                     <TableRow
-                      key={`${dataset.symbol}-${dataset.interval}-${dataset.price_basis}`}
+                      key={`${dataset.instrument_id}-${dataset.interval}-${dataset.price_basis}`}
                     >
                       <TableCell>
                         {dataset.symbol}
@@ -114,6 +118,10 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
                           {dataset.name
                             ? `${dataset.name} · ${assetTypeLabel(dataset.asset_type)}`
                             : assetTypeLabel(dataset.asset_type)}
+                        </small>
+                        <small className="coverage-subline">
+                          {dataset.exchange ?? "Exchange unknown"} ·{" "}
+                          {dataset.provider_symbol}
                         </small>
                       </TableCell>
                       <TableCell className="text-left">
@@ -166,7 +174,7 @@ function DatasetOverview({ coverage, loading, error }: DatasetOverviewProps) {
             <p className="form-hint">
               Instruments without candles:{" "}
               {coverage.instruments_without_data
-                .map((item) => item.symbol)
+                .map(describeInstrument)
                 .join(", ")}
               .
             </p>

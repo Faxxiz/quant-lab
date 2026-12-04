@@ -1,10 +1,16 @@
 export type Instrument = {
+  instrument_id: number;
   symbol: string;
   name: string | null;
   asset_type: "stock" | "etf" | "index" | "crypto";
   exchange: string | null;
   currency: string | null;
   provider_symbol: string;
+  provider_identifiers: {
+    provider_name: string;
+    provider_symbol: string;
+    exchange_identifier: string | null;
+  }[];
 };
 
 export type PriceBasis = "adjusted" | "unadjusted";
@@ -34,6 +40,7 @@ export type ScannerRow = {
 };
 
 export type ScannerResponse = {
+  instrument_id: number;
   instrument: Instrument;
   interval: "1d";
   price_basis: PriceBasis;
@@ -72,6 +79,7 @@ export type ScannerQuery = {
 };
 
 export type Candle = {
+  instrument_id: number;
   symbol: string;
   interval: string;
   price_basis: PriceBasis;
@@ -83,11 +91,16 @@ export type Candle = {
   close: number;
   volume: number | null;
   source: string;
+  created_import_id: number | null;
+  last_updated_import_id: number | null;
 };
 
 export type ImportRequest = {
+  instrument_id?: number;
   symbol: string;
   provider_symbol?: string;
+  exchange?: string;
+  currency?: string;
   asset_type: Instrument["asset_type"];
   start: string;
   end: string;
@@ -95,6 +108,7 @@ export type ImportRequest = {
 };
 
 export type ImportResponse = {
+  instrument_id: number;
   symbol: string;
   interval: Candle["interval"];
   requested_start: string;
@@ -107,12 +121,18 @@ export type ImportResponse = {
   price_basis: PriceBasis;
   imported_at: string;
   import_id: number;
+  provider_symbol: string | null;
+  provider_parameters: Record<string, unknown> | null;
 };
 
 export type DatasetCoverage = {
+  instrument_id: number;
   symbol: string;
   name: string | null;
   asset_type: Instrument["asset_type"];
+  exchange: string | null;
+  currency: string | null;
+  provider_symbol: string;
   interval: Candle["interval"];
   price_basis: PriceBasis;
   first_date: string;
@@ -275,21 +295,35 @@ function isNonNegativeInteger(value: unknown): value is number {
   return isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
 }
 
+function isPositiveInteger(value: unknown): value is number {
+  return isNonNegativeInteger(value) && value > 0;
+}
+
 function isInstrument(value: unknown): value is Instrument {
   return (
     isRecord(value) &&
+    isPositiveInteger(value.instrument_id) &&
     isNonEmptyString(value.symbol) &&
     isNullableString(value.name) &&
     isAssetType(value.asset_type) &&
     isNullableString(value.exchange) &&
     isNullableString(value.currency) &&
-    isNonEmptyString(value.provider_symbol)
+    isNonEmptyString(value.provider_symbol) &&
+    Array.isArray(value.provider_identifiers) &&
+    value.provider_identifiers.every(
+      (identifier) =>
+        isRecord(identifier) &&
+        isNonEmptyString(identifier.provider_name) &&
+        isNonEmptyString(identifier.provider_symbol) &&
+        isNullableString(identifier.exchange_identifier),
+    )
   );
 }
 
 function isCandle(value: unknown): value is Candle {
   if (
     !isRecord(value) ||
+    !isPositiveInteger(value.instrument_id) ||
     !isNonEmptyString(value.symbol) ||
     !isCandleInterval(value.interval) ||
     !isPriceBasis(value.price_basis) ||
@@ -298,7 +332,15 @@ function isCandle(value: unknown): value is Candle {
     !isFiniteNumber(value.low) ||
     !isFiniteNumber(value.close) ||
     !(value.volume === null || isFiniteNumber(value.volume)) ||
-    !isNonEmptyString(value.source)
+    !isNonEmptyString(value.source) ||
+    !(
+      value.created_import_id === null ||
+      isPositiveInteger(value.created_import_id)
+    ) ||
+    !(
+      value.last_updated_import_id === null ||
+      isPositiveInteger(value.last_updated_import_id)
+    )
   ) {
     return false;
   }
@@ -328,6 +370,7 @@ function isCandle(value: unknown): value is Candle {
 function isImportResponse(value: unknown): value is ImportResponse {
   return (
     isRecord(value) &&
+    isPositiveInteger(value.instrument_id) &&
     isNonEmptyString(value.symbol) &&
     value.interval === "1d" &&
     isDateString(value.requested_start) &&
@@ -340,7 +383,9 @@ function isImportResponse(value: unknown): value is ImportResponse {
     isNonEmptyString(value.source) &&
     isPriceBasis(value.price_basis) &&
     isDateTimeString(value.imported_at) &&
-    isNonNegativeInteger(value.import_id)
+    isPositiveInteger(value.import_id) &&
+    isNullableString(value.provider_symbol) &&
+    (value.provider_parameters === null || isRecord(value.provider_parameters))
   );
 }
 
@@ -378,9 +423,13 @@ export async function fetchCoverage(
     !datasets.every(
       (item) =>
         isRecord(item) &&
+        isPositiveInteger(item.instrument_id) &&
         isNonEmptyString(item.symbol) &&
         isNullableString(item.name) &&
         isAssetType(item.asset_type) &&
+        isNullableString(item.exchange) &&
+        isNullableString(item.currency) &&
+        isNonEmptyString(item.provider_symbol) &&
         isCandleInterval(item.interval) &&
         isPriceBasis(item.price_basis) &&
         typeof item.first_date === "string" &&
@@ -418,22 +467,24 @@ export async function fetchCoverage(
     throw new Error("Market data API returned an unexpected coverage dataset.");
   }
   const typedDatasets = datasets as DatasetCoverage[];
-  const datasetSymbols = new Set(typedDatasets.map((item) => item.symbol));
-  const datasetIdentities = typedDatasets.map(
-    (item) => `${item.symbol}\0${item.interval}\0${item.price_basis}`,
+  const datasetInstrumentIds = new Set(
+    typedDatasets.map((item) => item.instrument_id),
   );
-  const emptySymbols = data.instruments_without_data.map(
-    (item) => (item as Instrument).symbol,
+  const datasetIdentities = typedDatasets.map(
+    (item) => `${item.instrument_id}\0${item.interval}\0${item.price_basis}`,
+  );
+  const emptyInstrumentIds = data.instruments_without_data.map(
+    (item) => (item as Instrument).instrument_id,
   );
   if (
     data.candle_count !==
       typedDatasets.reduce((total, item) => total + item.candle_count, 0) ||
-    data.instrument_count !== datasetSymbols.size ||
+    data.instrument_count !== datasetInstrumentIds.size ||
     new Set(datasetIdentities).size !== datasetIdentities.length ||
-    new Set(emptySymbols).size !== emptySymbols.length ||
-    emptySymbols.some((symbol) => datasetSymbols.has(symbol)) ||
-    data.instrument_count + emptySymbols.length !==
-      new Set([...datasetSymbols, ...emptySymbols]).size
+    new Set(emptyInstrumentIds).size !== emptyInstrumentIds.length ||
+    emptyInstrumentIds.some((id) => datasetInstrumentIds.has(id)) ||
+    data.instrument_count + emptyInstrumentIds.length !==
+      new Set([...datasetInstrumentIds, ...emptyInstrumentIds]).size
   ) {
     throw new Error("Market data API returned inconsistent coverage totals.");
   }
@@ -441,15 +492,18 @@ export async function fetchCoverage(
 }
 
 export async function fetchCandles(
-  symbol: string,
+  identity: string | number,
   priceBasis: PriceBasis = "adjusted",
   signal?: AbortSignal,
 ): Promise<Candle[]> {
   const params = new URLSearchParams({
-    symbol,
     interval: "1d",
     price_basis: priceBasis,
   });
+  params.set(
+    typeof identity === "number" ? "instrument_id" : "symbol",
+    String(identity),
+  );
   const data = await requestJson(`/api/data/candles?${params}`, { signal });
   if (
     !Array.isArray(data) ||
@@ -462,7 +516,7 @@ export async function fetchCandles(
 }
 
 export async function fetchScanner(
-  symbol: string,
+  identity: string | number,
   priceBasis: PriceBasis,
   options: {
     include_sma: boolean;
@@ -480,10 +534,13 @@ export async function fetchScanner(
   signal?: AbortSignal,
 ): Promise<ScannerResponse> {
   const params = new URLSearchParams({
-    symbol,
     interval: "1d",
     price_basis: priceBasis,
   });
+  params.set(
+    typeof identity === "number" ? "instrument_id" : "symbol",
+    String(identity),
+  );
   for (const [key, value] of Object.entries(options))
     params.set(key, String(value));
   for (const [key, value] of Object.entries(query))
@@ -491,6 +548,7 @@ export async function fetchScanner(
   const value = await requestJson(`/api/data/scanner?${params}`, { signal });
   if (
     !isRecord(value) ||
+    !isPositiveInteger(value.instrument_id) ||
     !isInstrument(value.instrument) ||
     value.interval !== "1d" ||
     value.price_basis !== priceBasis ||

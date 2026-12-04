@@ -106,9 +106,13 @@ def test_normalization_allows_both_price_bases_for_the_same_session() -> None:
 
 def test_coverage_response_validation_checks_totals_and_dataset_identity() -> None:
     adjusted = DatasetCoverage(
+        instrument_id=1,
         symbol="TEST",
         name=None,
         asset_type="stock",
+        exchange=None,
+        currency=None,
+        provider_symbol="TEST",
         interval="1d",
         price_basis="adjusted",
         first_date="2026-01-02",

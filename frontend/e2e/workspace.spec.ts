@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("imports deterministic local data and scans it through the workspace", async ({
-  page,
-}) => {
+async function exerciseWorkspace(
+  page: import("@playwright/test").Page,
+  initialTime: string,
+) {
+  await page.clock.install({ time: new Date(initialTime) });
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Market Data" }),
@@ -17,16 +19,23 @@ test("imports deterministic local data and scans it through the workspace", asyn
 
   const chooseDate = async (label: string, ariaName: RegExp) => {
     await page.getByRole("button", { name: label, exact: true }).click();
-    const month = ariaName.source.includes("January")
+    const targetMonth = ariaName.source.includes("January")
       ? "January 2026"
       : "March 2026";
-    const monthsBack = ariaName.source.includes("January") ? 11 : 9;
-    for (let index = 0; index < monthsBack; index += 1) {
+    const targetTime = Date.parse(`${targetMonth} 1`);
+    while (true) {
+      const calendar = page.getByRole("grid");
+      const displayedMonth = await calendar.getAttribute("aria-label");
+      if (!displayedMonth) throw new Error("Calendar month label is missing.");
+      const displayedTime = Date.parse(`${displayedMonth} 1`);
+      if (displayedTime === targetTime) break;
+
+      const direction = displayedTime < targetTime ? "Next" : "Previous";
       await page
-        .getByRole("button", { name: "Go to the Previous Month" })
+        .getByRole("button", { name: `Go to the ${direction} Month` })
         .click();
     }
-    await expect(page.getByRole("grid", { name: month })).toBeVisible();
+    await expect(page.getByRole("grid", { name: targetMonth })).toBeVisible();
     await page.getByRole("button", { name: ariaName }).click();
   };
   await chooseDate("Start date", /Thursday, January 1st?, 2026/);
@@ -62,4 +71,12 @@ test("imports deterministic local data and scans it through the workspace", asyn
   await expect(
     page.getByRole("heading", { name: "Market Data" }),
   ).toBeVisible();
-});
+}
+
+for (const initialTime of ["2026-01-15T12:00:00", "2025-08-15T12:00:00"]) {
+  test(`imports and scans data when the calendar starts at ${initialTime.slice(0, 7)}`, async ({
+    page,
+  }) => {
+    await exerciseWorkspace(page, initialTime);
+  });
+}

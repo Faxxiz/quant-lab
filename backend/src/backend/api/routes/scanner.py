@@ -49,6 +49,7 @@ class ScannerRow(BaseModel):
 
 
 class ScannerResponse(BaseModel):
+    instrument_id: int
     instrument: dict[str, object]
     interval: CandleInterval
     price_basis: PriceBasis
@@ -64,8 +65,9 @@ class ScannerResponse(BaseModel):
 
 @router.get("", response_model=ScannerResponse)
 async def scan_instrument(
-    symbol: Annotated[str, Query(min_length=1, max_length=32)],
     store: Annotated[SQLiteMarketDataStore, Depends(get_store)],
+    symbol: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+    instrument_id: Annotated[int | None, Query(gt=0)] = None,
     interval: CandleInterval = CandleInterval.DAILY,
     price_basis: PriceBasis = PriceBasis.ADJUSTED,
     asset_type: AssetType | None = None,
@@ -86,6 +88,31 @@ async def scan_instrument(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=500)] = 50,
 ) -> ScannerResponse:
+    if symbol is None and instrument_id is None:
+        raise HTTPException(
+            status_code=422, detail="symbol or instrument_id is required"
+        )
+    if instrument_id is not None:
+        instrument = store.get_instrument(instrument_id)
+        if instrument is None:
+            raise HTTPException(
+                status_code=404, detail="Instrument is not stored locally"
+            )
+        if symbol is not None and instrument.symbol != symbol:
+            raise HTTPException(
+                status_code=409, detail="Instrument ID and symbol conflict"
+            )
+    else:
+        matches = store.find_instruments_by_symbol(symbol or "")
+        if len(matches) > 1:
+            raise HTTPException(
+                status_code=409, detail="Symbol is ambiguous; supply instrument_id"
+            )
+        instrument = matches[0] if matches else None
+        if instrument is None:
+            raise HTTPException(
+                status_code=404, detail="Instrument is not stored locally"
+            )
     if start is not None and end is not None and start > end:
         raise HTTPException(status_code=422, detail="start must be on or before end")
     if include_macd and macd_fast_period >= macd_slow_period:
@@ -93,11 +120,7 @@ async def scan_instrument(
             status_code=422,
             detail="macd_fast_period must be less than macd_slow_period",
         )
-    instruments = store.list_instruments()
-    instrument = next((item for item in instruments if item.symbol == symbol), None)
-    if instrument is None or (
-        asset_type is not None and instrument.asset_type != asset_type
-    ):
+    if asset_type is not None and instrument.asset_type != asset_type:
         raise HTTPException(status_code=404, detail="Instrument is not stored locally")
     if interval != CandleInterval.DAILY:
         raise HTTPException(
@@ -105,7 +128,11 @@ async def scan_instrument(
         )
     try:
         candles = store.get_candles(
-            symbol, CandleInterval.DAILY, None, None, price_basis
+            instrument.instrument_id or 0,
+            CandleInterval.DAILY,
+            None,
+            None,
+            price_basis,
         )
     except (ValidationError, ValueError) as error:
         raise HTTPException(
@@ -207,6 +234,7 @@ async def scan_instrument(
     page = min(page, max(page_count, 1))
     rows = rows[(page - 1) * page_size : page * page_size]
     return ScannerResponse(
+        instrument_id=instrument.instrument_id or 0,
         instrument=instrument.model_dump(mode="json"),
         interval=CandleInterval.DAILY,
         price_basis=price_basis,

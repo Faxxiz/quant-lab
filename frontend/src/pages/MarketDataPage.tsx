@@ -34,10 +34,16 @@ function MarketDataPage() {
   const instrumentsQuery = useInstrumentsQuery();
   const coverageQuery = useCoverageQuery();
   const instruments = instrumentsQuery.data ?? [];
-  const [selectedSymbol, setSelectedSymbol] = useState("");
+  const [selectedInstrumentId, setSelectedInstrumentId] = useState<
+    number | null
+  >(null);
   const [priceBasis, setPriceBasis] = useState<PriceBasis>("adjusted");
-  const symbol = selectedSymbol || instruments[0]?.symbol || "";
-  const candlesQuery = useCandlesQuery(symbol, priceBasis);
+  const selectedInstrument =
+    instruments.find((item) => item.instrument_id === selectedInstrumentId) ??
+    instruments[0];
+  const instrumentId = selectedInstrument?.instrument_id ?? null;
+  const symbol = selectedInstrument?.symbol ?? "";
+  const candlesQuery = useCandlesQuery(instrumentId, priceBasis);
   const importMutation = useImportHistoryMutation();
   const coverage = coverageQuery.data;
   const candles = candlesQuery.data ?? [];
@@ -45,6 +51,8 @@ function MarketDataPage() {
   const [importMessage, setImportMessage] = useState("");
   const [importFailed, setImportFailed] = useState(false);
   const [symbolInput, setSymbolInput] = useState("");
+  const [providerSymbolInput, setProviderSymbolInput] = useState("");
+  const [exchangeInput, setExchangeInput] = useState("");
   const [assetType, setAssetType] = useState<Instrument["asset_type"]>("stock");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -64,17 +72,21 @@ function MarketDataPage() {
     }
     setDateRangeError("");
     const symbol = symbolInput.trim().toUpperCase();
+    const providerSymbol = providerSymbolInput.trim();
+    const exchange = exchangeInput.trim();
     setImportFailed(false);
     setImportMessage("Importing historical data…");
     try {
       const result = await importMutation.mutateAsync({
         symbol,
+        ...(providerSymbol ? { provider_symbol: providerSymbol } : {}),
+        ...(exchange ? { exchange } : {}),
         asset_type: assetType,
         start: startDate,
         end: endDate,
         interval: "1d",
       });
-      setSelectedSymbol(result.symbol);
+      setSelectedInstrumentId(result.instrument_id);
       setPriceBasis(result.price_basis);
       setImportMessage(
         `${result.candles_received} adjusted candles received · ${result.candles_inserted} inserted · ${result.candles_updated} updated · ${result.candles_unchanged} unchanged. Source: ${result.source}. Imported ${new Date(result.imported_at).toLocaleString()}.`,
@@ -180,6 +192,28 @@ function MarketDataPage() {
               autoComplete="off"
             />
           </label>
+          <label className="field-label">
+            Provider symbol <span aria-hidden="true">(optional)</span>
+            <Input
+              className="h-9 bg-input/20"
+              maxLength={64}
+              value={providerSymbolInput}
+              onChange={(event) => setProviderSymbolInput(event.target.value)}
+              placeholder="AAPL"
+              autoComplete="off"
+            />
+          </label>
+          <label className="field-label">
+            Exchange / venue <span aria-hidden="true">(optional)</span>
+            <Input
+              className="h-9 bg-input/20"
+              maxLength={32}
+              value={exchangeInput}
+              onChange={(event) => setExchangeInput(event.target.value)}
+              placeholder="XNAS"
+              autoComplete="off"
+            />
+          </label>
           <SelectField
             label="Asset type"
             value={assetType}
@@ -226,6 +260,11 @@ function MarketDataPage() {
           Imports are explicit and use the selected date range. No data is
           requested from a provider until you submit.
         </p>
+        <p className="form-hint">
+          Adjusted historical prices may be revised for corporate actions that
+          occur after a candle date. They are not point-in-time data and should
+          not be treated as suitable for point-in-time backtesting.
+        </p>
         {importMessage && (
           <Notice
             tone={importFailed ? "error" : importing ? "info" : "success"}
@@ -254,12 +293,12 @@ function MarketDataPage() {
           <div className="history-controls">
             <InstrumentCombobox
               label="Instrument"
-              value={symbol}
+              value={instrumentId}
               instruments={instruments}
               disabled={instruments.length === 0}
               className="compact-field"
               onValueChange={(value) => {
-                setSelectedSymbol(value);
+                setSelectedInstrumentId(value);
               }}
             />
             <SelectField
@@ -320,7 +359,7 @@ function MarketDataPage() {
               <TableBody>
                 {visibleCandles.map((candle) => (
                   <TableRow
-                    key={`${candle.symbol}-${candle.interval}-${candle.price_basis}-${candle.session_date}`}
+                    key={`${candle.instrument_id}-${candle.interval}-${candle.price_basis}-${candle.session_date ?? candle.timestamp_utc}`}
                   >
                     <TableCell className="date-cell">
                       {candle.session_date ?? candle.timestamp_utc}

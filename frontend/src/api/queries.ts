@@ -16,13 +16,14 @@ export const queryKeys = {
   health: ["health"] as const,
   instruments: ["market-data", "instruments"] as const,
   coverage: ["market-data", "coverage"] as const,
-  candles: (symbol: string, basis: PriceBasis) =>
-    ["market-data", "candles", symbol, basis] as const,
+  candles: (instrumentId: number | null, basis: PriceBasis) =>
+    ["market-data", "candles", instrumentId, basis] as const,
   scanner: (selection: ScannerSelection) =>
     ["market-data", "scanner", selection] as const,
 };
 
 export type ScannerSelection = {
+  instrumentId: number;
   symbol: string;
   basis: PriceBasis;
   options: Parameters<typeof fetchScanner>[2];
@@ -57,11 +58,14 @@ export function useCoverageQuery() {
   });
 }
 
-export function useCandlesQuery(symbol: string, basis: PriceBasis) {
+export function useCandlesQuery(
+  instrumentId: number | null,
+  basis: PriceBasis,
+) {
   return useQuery({
-    queryKey: queryKeys.candles(symbol, basis),
-    queryFn: ({ signal }) => fetchCandles(symbol, basis, signal),
-    enabled: Boolean(symbol),
+    queryKey: queryKeys.candles(instrumentId, basis),
+    queryFn: ({ signal }) => fetchCandles(instrumentId ?? 0, basis, signal),
+    enabled: instrumentId !== null,
   });
 }
 
@@ -70,7 +74,7 @@ export function useScannerQuery(selection: ScannerSelection, enabled = true) {
     queryKey: queryKeys.scanner(selection),
     queryFn: async ({ signal }): Promise<ScannerQueryData> => ({
       response: await fetchScanner(
-        selection.symbol,
+        selection.instrumentId,
         selection.basis,
         selection.options,
         selection.query,
@@ -78,7 +82,7 @@ export function useScannerQuery(selection: ScannerSelection, enabled = true) {
       ),
       selection,
     }),
-    enabled: enabled && Boolean(selection.symbol),
+    enabled: enabled && selection.instrumentId > 0,
     placeholderData: (previousData) => previousData,
   });
 }
@@ -92,20 +96,13 @@ export function useImportHistoryMutation() {
         client.invalidateQueries({ queryKey: queryKeys.instruments }),
         client.invalidateQueries({ queryKey: queryKeys.coverage }),
         client.invalidateQueries({
-          queryKey: ["market-data", "candles", result.symbol],
+          queryKey: ["market-data", "candles", result.instrument_id],
         }),
         client.invalidateQueries({
           queryKey: ["market-data", "scanner"],
           predicate: (query) => {
             const selection = query.queryKey[2] as ScannerSelection | undefined;
-            return selection?.symbol === result.symbol;
-          },
-        }),
-        client.invalidateQueries({
-          queryKey: ["market-data", "scanner"],
-          predicate: (query) => {
-            const selection = query.queryKey[2] as ScannerSelection | undefined;
-            return selection?.symbol === result.symbol;
+            return selection?.instrumentId === result.instrument_id;
           },
         }),
       ]);

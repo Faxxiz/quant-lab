@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from math import isfinite
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class AssetType(StrEnum):
@@ -26,20 +26,29 @@ class PriceBasis(StrEnum):
     ADJUSTED = "adjusted"
 
 
+class ProviderIdentifier(BaseModel):
+    provider_name: str
+    provider_symbol: str
+    exchange_identifier: str | None = None
+
+
 class Instrument(BaseModel):
     model_config = ConfigDict(frozen=True, str_strip_whitespace=True)
 
+    instrument_id: int | None = None
     symbol: str
     name: str | None = None
     asset_type: AssetType = AssetType.STOCK
     exchange: str | None = None
     currency: str | None = None
     provider_symbol: str
+    provider_identifiers: list[ProviderIdentifier] = Field(default_factory=list)
 
 
 class Candle(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    instrument_id: int | None = None
     symbol: str
     interval: CandleInterval
     price_basis: PriceBasis = PriceBasis.UNADJUSTED
@@ -51,6 +60,8 @@ class Candle(BaseModel):
     close: float
     volume: float | None = None
     source: str
+    created_import_id: int | None = None
+    last_updated_import_id: int | None = None
 
     @model_validator(mode="after")
     def validate_values(self) -> "Candle":
@@ -90,6 +101,7 @@ class Candle(BaseModel):
 
 class ImportRecord(BaseModel):
     import_id: int
+    instrument_id: int | None = None
     symbol: str
     interval: CandleInterval
     requested_start: date
@@ -101,6 +113,8 @@ class ImportRecord(BaseModel):
     source: str
     price_basis: PriceBasis
     imported_at: datetime
+    provider_symbol: str | None = None
+    provider_parameters: dict[str, object] | None = None
 
 
 class DatasetIssue(BaseModel):
@@ -109,9 +123,13 @@ class DatasetIssue(BaseModel):
 
 
 class DatasetCoverage(BaseModel):
+    instrument_id: int
     symbol: str
     name: str | None
     asset_type: AssetType
+    exchange: str | None
+    currency: str | None
+    provider_symbol: str
     interval: CandleInterval
     price_basis: PriceBasis
     first_date: str
@@ -159,21 +177,21 @@ class DatasetCoverageResponse(BaseModel):
 
     @model_validator(mode="after")
     def validate_totals(self) -> "DatasetCoverageResponse":
-        dataset_symbols = {dataset.symbol for dataset in self.datasets}
+        dataset_instruments = {dataset.instrument_id for dataset in self.datasets}
         dataset_identities = {
-            (dataset.symbol, dataset.interval, dataset.price_basis)
+            (dataset.instrument_id, dataset.interval, dataset.price_basis)
             for dataset in self.datasets
         }
         empty_symbols = {
-            instrument.symbol for instrument in self.instruments_without_data
+            instrument.instrument_id for instrument in self.instruments_without_data
         }
         if self.candle_count != sum(dataset.candle_count for dataset in self.datasets):
             raise ValueError("Coverage candle total does not match dataset totals")
-        if self.instrument_count != len(dataset_symbols):
+        if self.instrument_count != len(dataset_instruments):
             raise ValueError("Coverage instrument count does not match datasets")
         if len(dataset_identities) != len(self.datasets):
             raise ValueError("Coverage contains duplicate dataset identities")
-        if dataset_symbols & empty_symbols:
+        if dataset_instruments & empty_symbols:
             raise ValueError("Instruments with datasets cannot be listed as empty")
         if len(empty_symbols) != len(self.instruments_without_data):
             raise ValueError("Empty instrument list contains duplicates")

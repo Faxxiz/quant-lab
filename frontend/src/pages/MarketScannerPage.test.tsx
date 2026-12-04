@@ -80,9 +80,10 @@ describe("Market Scanner", () => {
         });
         const response = scannerResponse();
         const selected =
-          url.searchParams.get("symbol") === "OTHER"
+          url.searchParams.get("instrument_id") === "2"
             ? otherInstrument
             : instrument;
+        response.instrument_id = selected.instrument_id;
         response.instrument = selected;
         response.price_basis = (url.searchParams.get("price_basis") ??
           "adjusted") as "adjusted" | "unadjusted";

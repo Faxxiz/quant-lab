@@ -151,7 +151,9 @@ function IndicatorCell({ row, name }: { row: ScannerRow; name: ValueName }) {
 export function MarketScannerPage() {
   const instrumentsQuery = useInstrumentsQuery();
   const instruments = instrumentsQuery.data || [];
-  const [symbol, setSymbol] = useState("");
+  const [selectedInstrumentId, setSelectedInstrumentId] = useState<
+    number | null
+  >(null);
   const [basis, setBasis] = useState<PriceBasis>("adjusted");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -161,9 +163,14 @@ export function MarketScannerPage() {
   const [pageSize, setPageSize] = useState(50);
   const [options, setOptions] = useState(initialOptions);
   const [refresh, setRefresh] = useState(0);
-  const activeSymbol = symbol || instruments[0]?.symbol || "";
+  const activeInstrument =
+    instruments.find((item) => item.instrument_id === selectedInstrumentId) ??
+    instruments[0];
+  const activeSymbol = activeInstrument?.symbol ?? "";
+  const activeInstrumentId = activeInstrument?.instrument_id ?? 0;
 
   const scannerSelection: ScannerSelection = {
+    instrumentId: activeInstrumentId,
     symbol: activeSymbol,
     basis,
     options,
@@ -179,7 +186,7 @@ export function MarketScannerPage() {
   };
   const scannerQuery = useScannerQuery(
     scannerSelection,
-    !instrumentsQuery.isPending,
+    !instrumentsQuery.isPending && Boolean(activeInstrument),
   );
   const result = scannerQuery.data?.response;
   const displayedOptions = scannerQuery.data?.selection.options ?? options;
@@ -253,11 +260,11 @@ export function MarketScannerPage() {
         <div className="scanner-selection">
           <InstrumentCombobox
             label="Instrument"
-            value={activeSymbol}
+            value={activeInstrument?.instrument_id ?? null}
             instruments={instruments}
             onValueChange={(value) => {
               setPage(1);
-              setSymbol(value);
+              setSelectedInstrumentId(value);
             }}
             className="scanner-instrument-field"
           />

@@ -24,6 +24,14 @@ their original values and labeled `unadjusted`. Quant Lab does not convert
 between these bases. The `price_basis` value is part of candle identity, so both
 values for the same instrument, interval, and date can coexist.
 
+Adjusted history is not point-in-time data. A provider may revise historical
+adjusted prices based on corporate actions that occur after a candle's date.
+The current dataset does not preserve the adjustment factors or the values as
+they were known on each historical date. Treat adjusted prices as a convenient
+historical display basis only; they are not established as suitable for
+point-in-time backtesting. Future backtesting work must define and validate a
+data policy that avoids using information unavailable at the simulated time.
+
 The `yfinance` disclaimer directs users to Yahoo's terms for rights to the data.
 Yahoo's terms restrict commercial use and redistribution, and contain restrictions
 on building databases or data feeds that compete with or substitute for Yahoo's
@@ -41,9 +49,16 @@ recent 60 days, another reason to keep intraday retrieval for a later step.
 
 ## Data model and validation
 
-An `Instrument` records the project's symbol, optional name, asset type, exchange,
-currency, and provider-specific symbol. A `Candle` records instrument symbol,
-interval, OHLC, optional volume, and data source.
+An `Instrument` has a stable internal `instrument_id` and a human-readable project
+symbol, optional name, asset type, exchange, currency, and provider-specific
+identifier mappings. A symbol is not globally unique: separate listings can share
+the same display symbol. Provider mappings retain the provider name and exact
+provider symbol; exchange identifiers are included when available. Missing
+exchange identifiers are represented explicitly in the mapping's uniqueness rule
+and are not inferred. Requests that cannot resolve a symbol or provider mapping
+to one instrument fail with HTTP 409 rather than choosing an arbitrary listing.
+A `Candle` records its instrument ID (and a display-symbol snapshot), interval,
+OHLC, optional volume, and data source.
 
 Daily candles have a `session_date` and no timestamp. Intraday candles have an
 aware `timestamp_utc` and no session date; the model normalizes that instant to
@@ -67,14 +82,29 @@ adjusted basis for new quantitative research workflows. Use the explicit
 
 ## Provider boundary and import flow
 
-`MarketDataProvider` exposes a source name and a historical-fetch method.
+`MarketDataProvider` exposes a source name, effective request parameters, and a
+historical-fetch method.
 `YFinanceProvider` implements it. The import route validates the request, asks the
 provider for candles, normalizes them, then atomically saves instrument metadata,
-candles, and an import provenance record in SQLite. The provenance includes the
-request range, provider, price basis, import time, and insert/update/unchanged
-counts. Candle identity includes instrument, interval, date or timestamp, and
-price basis, so an adjusted upsert cannot replace an unadjusted candle. Imports
-happen only on explicit POST requests.
+candles, and an import provenance record in SQLite. The import record includes the
+request range, provider, provider-specific symbol, effective provider parameter
+snapshot, price basis, import time, and insert/update/unchanged counts. The
+snapshot records data-affecting parameters actually passed at the provider
+boundary; secrets and unrelated runtime state are excluded. Candle identity
+includes internal instrument ID, interval, date or timestamp, and price basis, so
+an adjusted upsert cannot replace an unadjusted candle. Imports happen only on
+explicit POST requests.
+
+Each candle stores `created_import_id` and `last_updated_import_id`. A newly
+inserted candle points both fields to the import that inserted it. An import is
+considered to change a stored candle when any stored OHLCV value **or its source
+name** differs: the update count increases, the creator remains unchanged, and
+the latest-updater reference advances. An identical OHLCV-and-source row is
+unchanged and keeps both references. A source-only change therefore counts as an
+update and advances last-updated provenance. Legacy candles retain NULL creator
+and updater references when their exact historical import cannot be proved.
+Legacy import records likewise retain unknown provider parameters as NULL; no
+lineage is inferred from overlapping date ranges.
 
 An import may cover up to ten calendar years, with an inclusive end date earlier
 than the tenth anniversary of the start. For example, 2024-01-01 through
@@ -84,10 +114,31 @@ latest permitted end. Invalid ranges are rejected before contacting the provider
 
 ## Local storage
 
-SQLite is used through Python's standard library. The default database file is
+SQLite is used through Python's standard library. Schema version 1 introduces
+internal instrument IDs, provider identifier mappings, candle-to-import
+references, and import parameter snapshots. Its one-time v0 migration runs in a
+SQLite transaction, preserves legacy instrument, candle, and import IDs where
+they exist, assigns one stable ID per existing instrument, and associates legacy
+rows through their existing symbol foreign-key relationship. Historical candle
+lineage and unavailable provider parameters remain unknown. A duplicate
+unresolvable provider mapping causes migration failure and rollback instead of
+merging listings. Opening a database at the current schema version is idempotent.
+
+Before a migration or schema upgrade, stop the application and make a consistent
+backup of the local database. For example, use SQLite's online backup API (or
+`sqlite3 data/market_data.sqlite ".backup 'data/market_data.sqlite.backup'"`)
+rather than copying a database while it may be receiving writes. Preserve the
+backup until migration checks pass. Recovery is to stop the application, retain
+the failed database for diagnosis, and restore the backup to the configured path;
+the migration transaction leaves the original schema/data intact on failure.
+Migration tests use temporary SQLite files and never the normal development
+database.
+
+The default database file is
 `data/market_data.sqlite`, ignored by Git. Set `QUANT_LAB_DATABASE_PATH` to use a
 different local file, which is useful for tests and alternate local layouts.
-Instrument metadata, candles, and import records are stored separately. Partial
+Instrument metadata, provider identifier mappings, candles, and import records
+are stored separately. Partial
 unique indexes use session date for daily rows or UTC timestamp for intraday
 rows, together with price basis. On startup, existing candle tables gain a
 `price_basis` column defaulting to `unadjusted`; their stored OHLC values are
@@ -129,28 +180,35 @@ return HTTP 502.
 
 ### Read locally stored data
 
-- `GET /data/instruments` lists known instruments.
+- `GET /data/instruments` lists known instruments, including `instrument_id` and
+  provider mappings.
 - `GET /data/coverage` summarizes stored candle datasets from the local SQLite
-  database. Each dataset is grouped by symbol, interval, and price basis, with
+  database. Each dataset is grouped by instrument ID, interval, and price basis,
+  with
   instrument name and asset type attached from instrument metadata. It returns
   candle counts, valid first/last dates, latest import time and source when
   present, and basic quality issue counts. Instruments with no candle rows are
   returned separately. `instrument_count` counts only symbols represented by
   at least one stored dataset; `candle_count` counts all stored candle rows,
   including rows with quality issues.
-- `GET /data/candles?symbol=AAPL&interval=1d&price_basis=adjusted&start=2024-01-01&end=2024-01-31`
+- `GET /data/candles?instrument_id=1&interval=1d&price_basis=adjusted&start=2024-01-01&end=2024-01-31`
   returns stored candles, optionally filtered by an inclusive date range and
-  price basis. Price basis defaults to `adjusted`.
-- `GET /data/imports?symbol=AAPL` returns recent import provenance, optionally
-  filtered by symbol. The endpoint returns at most 100 records by default.
+  price basis. Price basis defaults to `adjusted`. Existing symbol-only requests
+  remain supported when the symbol identifies one instrument; ambiguous symbols
+  return HTTP 409 and require `instrument_id`.
+- `GET /data/imports?instrument_id=1` returns recent import provenance; an
+  unambiguous `symbol` filter remains supported. The endpoint returns at most 100
+  records by default.
 
 An empty result is a valid response. Reading data never triggers an import.
 
 ### Technical indicators and scanner
 
-`GET /data/scanner?symbol=AAPL&interval=1d&price_basis=adjusted` calculates
+`GET /data/scanner?instrument_id=1&interval=1d&price_basis=adjusted` calculates
 indicators from stored daily closes only. It never contacts the market data
-provider. Price basis defaults to adjusted and can be set to `unadjusted`.
+provider. A symbol-only request remains supported when unambiguous; ambiguous
+symbols return HTTP 409. Price basis defaults to adjusted and can be set to
+`unadjusted`.
 Optional inclusive `start` and `end` dates filter displayed rows; `sort_by`
 accepts `date`, `close`, and the calculated indicator fields. `sort_direction`
 is `asc` or `desc`. Date defaults to descending. Indicator sort values that are
@@ -194,7 +252,7 @@ calendar and therefore cannot classify absent dates as missing trading data.
 The response carries instrument data, interval, selected basis, effective
 parameters, formula conventions, pagination metadata, and rows with date, close,
 and the requested indicator values. Indicators are calculated over the full
-chronological history for the selected symbol and basis before date filtering,
+chronological history for the selected instrument and basis before date filtering,
 sorting, and pagination, so a displayed range does not reset warm-up. The Market
 Scanner page exposes these filters and displays one bounded page of local
 results. Indicators describe past prices; they are not trading recommendations
@@ -211,7 +269,7 @@ second full candle scan. SQLite performs the dataset-scoped import ranking and
 join. A composite import index supports selecting the newest provenance record for
 each stored symbol/interval/basis. The latest record is selected by
 `imported_at`, then `import_id` to break timestamp ties. Import provenance is
-never joined across a symbol, interval, or price basis. If a dataset has no
+never joined across an instrument ID, interval, or price basis. If a dataset has no
 import record, the API reports no import timestamp and falls back to the source
 on the candle with the latest valid session date or timestamp. If all dates are
 invalid, it uses the source on the row with the greatest SQLite row id.
@@ -233,7 +291,7 @@ can fail multiple OHLC relationships, so summing issue counts does not give the
 number of distinct affected candles.
 
 Duplicate candle identities are prevented by SQLite unique indexes scoped to
-the daily session date or intraday timestamp plus symbol, interval, and price
+the daily session date or intraday timestamp plus instrument ID, interval, and price
 basis. The endpoint reports that guarantee as a database constraint; it does
 not independently rescan for duplicates. The schema check also requires daily
 rows to use `session_date` only and intraday rows to use `timestamp_utc` only.

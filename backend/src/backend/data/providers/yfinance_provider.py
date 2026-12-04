@@ -18,6 +18,16 @@ class YFinanceProvider(MarketDataProvider):
     def name(self) -> str:
         return "yfinance"
 
+    def request_parameters(self, instrument, interval, start, end):
+        return {
+            "start": start.isoformat(),
+            "end": (end + timedelta(days=1)).isoformat(),
+            "interval": interval.value,
+            "auto_adjust": True,
+            "actions": False,
+            "raise_errors": True,
+        }
+
     def fetch_history(
         self,
         instrument: Instrument,
@@ -32,12 +42,7 @@ class YFinanceProvider(MarketDataProvider):
 
         try:
             history = yf.Ticker(instrument.provider_symbol).history(
-                start=start.isoformat(),
-                end=(end + timedelta(days=1)).isoformat(),
-                interval=interval.value,
-                auto_adjust=True,
-                actions=False,
-                raise_errors=True,
+                **self.request_parameters(instrument, interval, start, end)
             )
         except Exception as error:
             raise RuntimeError(f"yfinance history request failed: {error}") from error

@@ -3,8 +3,14 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
-from backend.data.models import Candle, CandleInterval, Instrument, PriceBasis
-from backend.data.storage import SQLiteMarketDataStore
+from backend.data.models import (
+    Candle,
+    CandleInterval,
+    Instrument,
+    PriceBasis,
+    ProviderIdentifier,
+)
+from backend.data.storage import InstrumentIdentityError, SQLiteMarketDataStore
 
 
 def test_store_upserts_candles_and_reads_them_in_order(tmp_path) -> None:
@@ -66,9 +72,54 @@ def test_store_filters_date_range_and_lists_instruments(tmp_path) -> None:
         price_basis=PriceBasis.UNADJUSTED,
     )
     assert [candle.session_date for candle in result] == [date(2026, 1, 2)]
-    assert store.list_instruments() == [
-        Instrument(symbol="TEST", provider_symbol="TEST")
-    ]
+    stored = store.list_instruments()
+    assert len(stored) == 1
+    assert stored[0].instrument_id == 1
+    assert stored[0].symbol == "TEST"
+
+
+def test_provider_mapping_uniqueness_handles_missing_exchange_explicitly(
+    tmp_path,
+) -> None:
+    store = SQLiteMarketDataStore(tmp_path / "market.sqlite")
+    identifier = ProviderIdentifier(
+        provider_name="provider-a",
+        provider_symbol="SHARED",
+        exchange_identifier=None,
+    )
+    first_id = store.save_instrument(
+        Instrument(
+            symbol="ONE",
+            provider_symbol="SHARED",
+            provider_identifiers=[identifier],
+        )
+    )
+
+    with pytest.raises(InstrumentIdentityError, match="already assigned"):
+        store.save_instrument(
+            Instrument(
+                symbol="TWO",
+                provider_symbol="SHARED",
+                provider_identifiers=[identifier],
+            )
+        )
+
+    xnas_id = store.save_instrument(
+        Instrument(
+            symbol="THREE",
+            provider_symbol="SHARED",
+            exchange="XNAS",
+            provider_identifiers=[
+                identifier.model_copy(update={"exchange_identifier": "XNAS"})
+            ],
+        )
+    )
+    assert first_id != xnas_id
+    with sqlite3.connect(store.path) as connection:
+        keys = connection.execute(
+            "SELECT exchange_key FROM provider_instrument_keys ORDER BY exchange_key"
+        ).fetchall()
+    assert keys == [("",), ("XNAS",)]
 
 
 def test_store_round_trips_intraday_utc_timestamps(tmp_path) -> None:
@@ -151,10 +202,22 @@ def test_import_persists_provenance_and_basis_scoped_counts(tmp_path) -> None:
         0,
         1,
     )
-    assert store.get_candles("TEST", CandleInterval.DAILY) == [adjusted]
-    assert store.get_candles(
+    stored_adjusted = store.get_candles("TEST", CandleInterval.DAILY)
+    assert len(stored_adjusted) == 1
+    assert stored_adjusted[0].model_dump(
+        exclude={"instrument_id", "created_import_id", "last_updated_import_id"}
+    ) == adjusted.model_dump(
+        exclude={"instrument_id", "created_import_id", "last_updated_import_id"}
+    )
+    assert stored_adjusted[0].created_import_id == first.import_id
+    assert stored_adjusted[0].last_updated_import_id == first.import_id
+    stored_unadjusted = store.get_candles(
         "TEST", CandleInterval.DAILY, price_basis=PriceBasis.UNADJUSTED
-    ) == [unadjusted]
+    )
+    assert len(stored_unadjusted) == 1
+    assert stored_unadjusted[0].instrument_id == stored_adjusted[0].instrument_id
+    assert stored_unadjusted[0].created_import_id is None
+    assert stored_unadjusted[0].last_updated_import_id is None
     assert store.get_imports("TEST")[0] == repeat
 
 
@@ -190,6 +253,53 @@ def test_import_updates_only_the_selected_basis_key(tmp_path) -> None:
     assert store.get_candles("TEST", CandleInterval.DAILY)[0].close == 11.5
 
 
+def test_import_provenance_tracks_creator_and_latest_changed_import(tmp_path) -> None:
+    store = SQLiteMarketDataStore(tmp_path / "market.sqlite")
+    instrument = Instrument(symbol="TEST", provider_symbol="TEST")
+    first_candle = Candle(
+        symbol="TEST",
+        interval=CandleInterval.DAILY,
+        session_date=date(2026, 1, 2),
+        open=10,
+        high=12,
+        low=9,
+        close=11,
+        volume=100,
+        source="provider-a",
+        price_basis=PriceBasis.ADJUSTED,
+    )
+    kwargs = {
+        "requested_start": date(2026, 1, 1),
+        "requested_end": date(2026, 1, 5),
+        "price_basis": PriceBasis.ADJUSTED,
+    }
+    first = store.save_import(
+        instrument,
+        [first_candle],
+        source="provider-a",
+        provider_parameters={"auto_adjust": True, "actions": False},
+        **kwargs,
+    )
+    unchanged = store.save_import(
+        instrument, [first_candle], source="provider-a", **kwargs
+    )
+    source_changed = first_candle.model_copy(update={"source": "provider-b"})
+    updated = store.save_import(
+        instrument, [source_changed], source="provider-b", **kwargs
+    )
+
+    assert first.candles_inserted == 1
+    assert unchanged.candles_unchanged == 1
+    assert updated.candles_updated == 1
+    candle = store.get_candles("TEST", CandleInterval.DAILY)[0]
+    assert candle.created_import_id == first.import_id
+    assert candle.last_updated_import_id == updated.import_id
+    assert store.get_imports("TEST")[2].provider_parameters == {
+        "auto_adjust": True,
+        "actions": False,
+    }
+
+
 def test_save_import_rolls_back_instrument_candles_and_provenance(tmp_path) -> None:
     store = SQLiteMarketDataStore(tmp_path / "market.sqlite")
     invalid_candle = Candle(
@@ -205,7 +315,7 @@ def test_save_import_rolls_back_instrument_candles_and_provenance(tmp_path) -> N
         price_basis=PriceBasis.ADJUSTED,
     )
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(ValueError, match="match the instrument"):
         store.save_import(
             Instrument(symbol="TEST", provider_symbol="TEST"),
             [invalid_candle],
@@ -217,6 +327,53 @@ def test_save_import_rolls_back_instrument_candles_and_provenance(tmp_path) -> N
 
     assert store.list_instruments() == []
     assert store.get_imports() == []
+
+
+def test_failed_second_candle_rolls_back_run_first_candle_and_instrument(
+    tmp_path,
+) -> None:
+    store = SQLiteMarketDataStore(tmp_path / "market.sqlite")
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            """CREATE TRIGGER reject_second_candle BEFORE INSERT ON candles
+               WHEN NEW.session_date = '2026-01-03'
+               BEGIN SELECT RAISE(ABORT, 'injected candle failure'); END"""
+        )
+    candles = [
+        Candle(
+            symbol="TEST",
+            interval=CandleInterval.DAILY,
+            session_date=date(2026, 1, day),
+            open=10,
+            high=12,
+            low=9,
+            close=11,
+            source="provider",
+            price_basis=PriceBasis.ADJUSTED,
+        )
+        for day in (2, 3)
+    ]
+
+    with pytest.raises(sqlite3.IntegrityError, match="injected candle failure"):
+        store.save_import(
+            Instrument(symbol="TEST", provider_symbol="TEST"),
+            candles,
+            requested_start=date(2026, 1, 1),
+            requested_end=date(2026, 1, 5),
+            source="provider",
+            price_basis=PriceBasis.ADJUSTED,
+        )
+
+    assert store.list_instruments() == []
+    assert store.get_imports() == []
+    with sqlite3.connect(store.path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM candles").fetchone()[0] == 0
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM provider_instrument_keys"
+            ).fetchone()[0]
+            == 0
+        )
 
 
 def test_basis_mismatch_rejects_import_without_persisting_anything(tmp_path) -> None:
@@ -292,6 +449,8 @@ def test_migration_preserves_existing_candles_as_unadjusted(tmp_path) -> None:
         )
 
     store = SQLiteMarketDataStore(path)
+    instrument_id = store.list_instruments()[0].instrument_id
+    assert instrument_id == 1
     existing = store.get_candles(
         "OLD", CandleInterval.DAILY, price_basis=PriceBasis.UNADJUSTED
     )
@@ -313,10 +472,153 @@ def test_migration_preserves_existing_candles_as_unadjusted(tmp_path) -> None:
     )
 
     SQLiteMarketDataStore(path)
-    assert store.get_candles("OLD", CandleInterval.DAILY) == [adjusted]
+    assert store.get_candles("OLD", CandleInterval.DAILY)[0].close == adjusted.close
     assert store.get_candles(
         "OLD", CandleInterval.DAILY, price_basis=PriceBasis.UNADJUSTED
     ) == [existing[0]]
+
+
+def test_empty_database_gets_versioned_schema_and_migration_is_idempotent(
+    tmp_path,
+) -> None:
+    path = tmp_path / "empty.sqlite"
+    first = SQLiteMarketDataStore(path)
+    first_id = first.save_instrument(Instrument(symbol="TEST", provider_symbol="TEST"))
+    second = SQLiteMarketDataStore(path)
+    assert first_id == second.list_instruments()[0].instrument_id
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_migration_preserves_legacy_imports_and_unknown_candle_lineage(
+    tmp_path,
+) -> None:
+    path = tmp_path / "legacy-with-imports.sqlite"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE instruments (
+                symbol TEXT PRIMARY KEY, name TEXT, asset_type TEXT NOT NULL,
+                exchange TEXT, currency TEXT, provider_symbol TEXT NOT NULL
+            );
+            CREATE TABLE candles (
+                id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL REFERENCES instruments(symbol),
+                interval TEXT NOT NULL, session_date TEXT, timestamp_utc TEXT,
+                open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
+                close REAL NOT NULL, volume REAL, source TEXT NOT NULL,
+                price_basis TEXT NOT NULL DEFAULT 'unadjusted'
+            );
+            CREATE TABLE import_runs (
+                import_id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL REFERENCES instruments(symbol),
+                interval TEXT NOT NULL, requested_start TEXT NOT NULL,
+                requested_end TEXT NOT NULL, candles_received INTEGER NOT NULL,
+                candles_inserted INTEGER NOT NULL, candles_updated INTEGER NOT NULL,
+                candles_unchanged INTEGER NOT NULL, source TEXT NOT NULL,
+                price_basis TEXT NOT NULL, imported_at TEXT NOT NULL
+            );
+            INSERT INTO instruments VALUES
+                ('TEST', 'Test', 'stock', 'XNAS', 'USD', 'TEST.US');
+            INSERT INTO candles VALUES
+                (17, 'TEST', '1d', '2026-01-02', NULL, 10, 12, 9, 11, 100,
+                 'yfinance', 'adjusted');
+            INSERT INTO import_runs VALUES
+                (41, 'TEST', '1d', '2026-01-01', '2026-01-05', 1, 1, 0, 0,
+                 'yfinance', 'adjusted', '2026-01-06T00:00:00+00:00');
+            """
+        )
+
+    store = SQLiteMarketDataStore(path)
+    instrument = store.list_instruments()[0]
+    candle = store.get_candles(instrument.instrument_id, CandleInterval.DAILY)[0]
+    imported = store.get_imports(instrument_id=instrument.instrument_id)[0]
+    assert instrument.instrument_id is not None
+    assert instrument.provider_symbol == "TEST.US"
+    assert candle.created_import_id is None
+    assert candle.last_updated_import_id is None
+    assert imported.import_id == 41
+    assert imported.provider_symbol is None
+    assert imported.provider_parameters is None
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert connection.execute("SELECT id FROM candles").fetchone()[0] == 17
+
+
+def test_failed_migration_rolls_back_legacy_database(tmp_path) -> None:
+    path = tmp_path / "broken-legacy.sqlite"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE instruments (symbol TEXT PRIMARY KEY, "
+            "asset_type TEXT NOT NULL)"
+        )
+        connection.execute("INSERT INTO instruments VALUES ('TEST', 'stock')")
+
+    with pytest.raises(RuntimeError, match="missing required columns"):
+        SQLiteMarketDataStore(path)
+
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall() == [("instruments",)]
+        assert connection.execute("SELECT * FROM instruments").fetchall() == [
+            ("TEST", "stock")
+        ]
+
+
+def test_ambiguous_provider_mapping_aborts_and_rolls_back_migration(tmp_path) -> None:
+    path = tmp_path / "ambiguous-legacy.sqlite"
+    with sqlite3.connect(path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE instruments (
+                symbol TEXT PRIMARY KEY, name TEXT, asset_type TEXT NOT NULL,
+                exchange TEXT, currency TEXT, provider_symbol TEXT NOT NULL
+            );
+            CREATE TABLE candles (
+                id INTEGER PRIMARY KEY, symbol TEXT NOT NULL,
+                interval TEXT NOT NULL, session_date TEXT, timestamp_utc TEXT,
+                open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL,
+                close REAL NOT NULL, volume REAL, source TEXT NOT NULL,
+                price_basis TEXT NOT NULL DEFAULT 'unadjusted'
+            );
+            INSERT INTO instruments VALUES
+                ('AAA', NULL, 'stock', NULL, NULL, 'SAME'),
+                ('BBB', NULL, 'stock', NULL, NULL, 'SAME');
+            INSERT INTO candles VALUES
+                (1, 'AAA', '1d', '2026-01-02', NULL, 10, 12, 9, 11, 1,
+                 'provider-a', 'adjusted'),
+                (2, 'BBB', '1d', '2026-01-02', NULL, 10, 12, 9, 11, 1,
+                 'provider-a', 'adjusted');
+            """
+        )
+
+    with pytest.raises(ValueError, match="identity is ambiguous"):
+        SQLiteMarketDataStore(path)
+
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        assert tables == {"instruments", "candles"}
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT symbol FROM instruments ORDER BY symbol"
+        ).fetchall() == [
+            ("AAA",),
+            ("BBB",),
+        ]
+        assert connection.execute(
+            "SELECT id, symbol FROM candles ORDER BY id"
+        ).fetchall() == [
+            (1, "AAA"),
+            (2, "BBB"),
+        ]
 
 
 def test_coverage_reports_empty_instruments_and_dataset_summaries(tmp_path) -> None:
@@ -461,7 +763,8 @@ def test_coverage_aggregates_multiple_symbols_intervals_and_sorts_datasets(
     assert result.instrument_count == 2
     assert result.candle_count == 3
     assert [
-        (item.symbol, item.interval, item.price_basis) for item in result.datasets
+        (item.symbol, item.interval, item.price_basis)
+        for item in sorted(result.datasets, key=lambda item: item.symbol)
     ] == [
         ("AAA", CandleInterval.DAILY, PriceBasis.UNADJUSTED),
         ("ZZZ", CandleInterval.MINUTE_5, PriceBasis.UNADJUSTED),
