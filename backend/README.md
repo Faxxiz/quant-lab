@@ -6,7 +6,7 @@ The backend is a local Python 3.12+ service built with FastAPI. It exposes a hea
 { "status": "ok", "service": "quant-lab-api" }
 ```
 
-FastAPI defines the application and routes; Uvicorn runs the HTTP server. There is no authentication, financial strategy, broker connection, or order execution.
+FastAPI defines the application and routes; Uvicorn runs the HTTP server. There is no authentication, strategy evaluation, broker connection, or order execution.
 
 ## Market data
 
@@ -20,6 +20,36 @@ with `GET /data/instruments` and `GET /data/candles`. The default SQLite file is
 provenance, and basic deterministic quality checks. It reads SQLite only and
 does not contact the provider. Coverage limitations and check semantics are
 documented in the [market data guide](../docs/08-market-data.md).
+
+## Strategy Lab
+
+`/strategies` stores instrument-independent strategy definitions in SQLite.
+Definitions select an interval, price basis, direction, and separate entry and
+exit groups. Groups contain `all` or `any` comparisons for Close, SMA, EMA, RSI,
+and MACD series. They are typed JSON definitions; they do not contain code and
+are not evaluated or executed in this sprint.
+
+The schema is version 3. Strategy edits append immutable definition revisions;
+`If-Match` on `PUT /strategies/{strategy_id}` supplies the expected current
+revision and stale writes receive HTTP 409. `DELETE` archives the strategy and
+retains all revisions. `GET /strategies/{strategy_id}/revisions/{revision}`
+retrieves a specific saved definition.
+
+`/research/datasets/snapshots` stores canonical manifests containing the exact
+selected candles, instrument and import metadata, and quality warnings. A SHA-256
+content hash is verified on retrieval. Snapshots preserve the captured values
+when later imports update source candles. `/research/runs` stores durable run
+configuration, optional exact strategy revision, lifecycle timestamps, warnings
+and validation metadata. Run lifecycle records do not trigger strategy
+evaluation. See the [Research Readiness guide](../docs/09-research-readiness.md)
+for source limitations and future point-in-time Global Intelligence provenance.
+
+Comparison operators use the current observation. `crosses_above` is previous
+value less than or equal to the threshold and current value strictly greater;
+`crosses_below` is previous greater than or equal and current strictly less.
+An unavailable current or required previous indicator value is unevaluable;
+indicator warm-up is not a true or false signal. Historical evaluation,
+backtesting, risk sizing, and trading execution are not part of this feature.
 
 Yahoo's public API availability and limits can change. `yfinance` states it is
 intended for personal research and education; Yahoo's terms govern downloaded

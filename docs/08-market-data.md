@@ -114,7 +114,7 @@ latest permitted end. Invalid ranges are rejected before contacting the provider
 
 ## Local storage
 
-SQLite is used through Python's standard library. Schema version 1 introduces
+SQLite is used through Python's standard library. Schema version 1 introduced
 internal instrument IDs, provider identifier mappings, candle-to-import
 references, and import parameter snapshots. Its one-time v0 migration runs in a
 SQLite transaction, preserves legacy instrument, candle, and import IDs where
@@ -123,6 +123,10 @@ rows through their existing symbol foreign-key relationship. Historical candle
 lineage and unavailable provider parameters remain unknown. A duplicate
 unresolvable provider mapping causes migration failure and rollback instead of
 merging listings. Opening a database at the current schema version is idempotent.
+Schema version 2 added versioned strategy definitions. Schema version 3 added
+immutable dataset snapshot manifests and durable research-run records; snapshots
+contain exact candle payloads so later imports cannot alter previously captured
+inputs. See [Research Readiness](09-research-readiness.md).
 
 Before a migration or schema upgrade, stop the application and make a consistent
 backup of the local database. For example, use SQLite's online backup API (or

@@ -4,7 +4,7 @@
 
 ## What the frontend tools do
 
-The **frontend** is the part that runs in the user's browser. **React** builds the page from components: reusable functions that describe what should appear. `App` in `frontend/src/App.tsx` is the main component. It contains the page header, workspace introduction, API status panel, daily market history import form, stored-candle table, retry button, and footer.
+The **frontend** is the part that runs in the user's browser. **React** builds the page from components: reusable functions that describe what should appear. `App` in `frontend/src/App.tsx` selects the Market Data, Market Scanner, Strategy Lab, and upcoming workspaces inside the shared application shell.
 
 **TypeScript** is JavaScript with static type checking. A type can describe the exact fields expected from an API, so mistakes can be found while building instead of only after opening the page. For example, `HealthResponse` in `frontend/src/api/health.ts` says that `status` is `'ok'` and `service` is `'quant-lab-api'`.
 
@@ -22,9 +22,9 @@ In `App.tsx`, `ApiState` is a TypeScript union with three possibilities:
 
 ```ts
 type ApiState =
-  | { status: 'loading' }
-  | { status: 'connected' }
-  | { status: 'disconnected'; message: string }
+  | { status: "loading" }
+  | { status: "connected" }
+  | { status: "disconnected"; message: string };
 ```
 
 This is **state**: information that can change while the page is open. `useState` stores the current state. React renders different text and styles for each case. The page starts in `loading`, then the request resolves to `connected` or `disconnected`.
@@ -41,23 +41,23 @@ Simplified example based on the existing flow:
 
 ```ts
 fetchHealth(controller.signal)
-  .then(() => setApiState({ status: 'connected' }))
+  .then(() => setApiState({ status: "connected" }))
   .catch((error: unknown) => {
     if (!controller.signal.aborted) {
       setApiState({
-        status: 'disconnected',
-        message: error instanceof Error ? error.message : 'Unexpected error',
-      })
+        status: "disconnected",
+        message: error instanceof Error ? error.message : "Unexpected error",
+      });
     }
-  })
+  });
 ```
 
 ## Dependencies and lockfile
 
 `frontend/package.json` lists direct frontend dependencies and scripts such as `dev`, `lint`, and `build`. `frontend/pnpm-lock.yaml` records the exact resolved dependency graph. Keeping the lockfile makes installs more consistent across machines. Run `pnpm install --frozen-lockfile` from `frontend/` to install without rewriting it.
 
-There is no frontend component library, router, global state library, or automated frontend test framework configured. The market data section offers an explicit import form and a table of locally stored daily candles.
+The UI uses shared Base UI components following shadcn/ui conventions, Tailwind utility styles, and TanStack Query for server state. Market Data imports and displays local daily candles; Market Scanner displays deterministic indicators; Strategy Lab currently exposes an optional manual strategy-definition editor. The intended future Strategy Lab is an agent research supervision workspace. Dataset snapshots and research runs are currently backend API capabilities rather than a full user-facing workflow.
 
 ## Adding a component
 
-For a reusable UI element, create a `.tsx` component under `frontend/src/components/`, accept typed **props** (inputs passed from a parent), then import it into `App.tsx`. Keep API calls in `src/api/` when they are network operations. The current page is small enough that its sections remain in `App`.
+For a reusable UI element, create a `.tsx` component under `frontend/src/components/`, accept typed **props** (inputs passed from a parent), then import it into the relevant page. Keep API calls in `src/api/` when they are network operations. Pages are lazy-loaded from `App.tsx` and use shared query hooks.

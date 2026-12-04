@@ -12,6 +12,11 @@ const MarketScannerPage = lazy(() =>
     default: module.MarketScannerPage,
   })),
 );
+const StrategyLabPage = lazy(() =>
+  import("./pages/StrategyLabPage").then((module) => ({
+    default: module.StrategyLabPage,
+  })),
+);
 
 export type AppSection =
   | "Overview"
@@ -39,6 +44,8 @@ function App() {
             <MarketDataPage />
           ) : activeSection === "Market Scanner" ? (
             <MarketScannerPage />
+          ) : activeSection === "Strategy Lab" ? (
+            <StrategyLabPage />
           ) : (
             <section className="upcoming-page" aria-labelledby="upcoming-title">
               <p className="eyebrow">Module roadmap</p>

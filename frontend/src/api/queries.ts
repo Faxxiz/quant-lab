@@ -109,3 +109,48 @@ export function useImportHistoryMutation() {
     },
   });
 }
+
+import {
+  archiveStrategy,
+  createStrategy,
+  fetchStrategies,
+  updateStrategy,
+  type StrategyPayload,
+} from "./strategies";
+
+export const strategyQueryKey = ["strategies"] as const;
+export function useStrategiesQuery() {
+  return useQuery({
+    queryKey: strategyQueryKey,
+    queryFn: ({ signal }) => fetchStrategies(signal),
+  });
+}
+export function useCreateStrategyMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: createStrategy,
+    onSuccess: () => client.invalidateQueries({ queryKey: strategyQueryKey }),
+  });
+}
+export function useUpdateStrategyMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      revision,
+      payload,
+    }: {
+      id: number;
+      revision: number;
+      payload: StrategyPayload;
+    }) => updateStrategy(id, revision, payload),
+    onSuccess: () => client.invalidateQueries({ queryKey: strategyQueryKey }),
+  });
+}
+export function useArchiveStrategyMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: archiveStrategy,
+    onSuccess: () => client.invalidateQueries({ queryKey: strategyQueryKey }),
+  });
+}

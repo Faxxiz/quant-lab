@@ -80,3 +80,18 @@ for (const initialTime of ["2026-01-15T12:00:00", "2025-08-15T12:00:00"]) {
     await exerciseWorkspace(page, initialTime);
   });
 }
+
+test("creates and revises a strategy in Strategy Lab", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Strategy Lab" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Strategy Lab" }),
+  ).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("E2E strategy");
+  await page.getByRole("button", { name: "Create strategy" }).click();
+  await expect(page.getByText("E2E strategy").first()).toBeVisible();
+  await expect(page.getByText("Revision 1")).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("E2E strategy revised");
+  await page.getByRole("button", { name: "Save revision" }).click();
+  await expect(page.getByText("Revision 2")).toBeVisible();
+});

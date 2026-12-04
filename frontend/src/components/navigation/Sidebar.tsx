@@ -15,7 +15,7 @@ const sections = [
   { name: "Overview", icon: LayoutDashboard, available: false },
   { name: "Market Data", icon: Database, available: true },
   { name: "Market Scanner", icon: Search, available: true },
-  { name: "Strategy Lab", icon: FlaskConical, available: false },
+  { name: "Strategy Lab", icon: FlaskConical, available: true },
   { name: "Backtesting", icon: ChartNoAxesCombined, available: false },
   { name: "Paper Trading", icon: Activity, available: false },
   { name: "Research", icon: Microscope, available: false },

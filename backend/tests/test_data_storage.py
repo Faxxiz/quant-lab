@@ -487,7 +487,7 @@ def test_empty_database_gets_versioned_schema_and_migration_is_idempotent(
     second = SQLiteMarketDataStore(path)
     assert first_id == second.list_instruments()[0].instrument_id
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
 

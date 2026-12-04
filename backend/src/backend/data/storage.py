@@ -82,9 +82,23 @@ class SQLiteMarketDataStore:
                 else:
                     connection.execute("BEGIN IMMEDIATE")
                     self._create_schema(connection)
-                    connection.execute("PRAGMA user_version = 1")
+                    connection.execute("PRAGMA user_version = 3")
                     connection.commit()
-            elif version != 1:
+                    version = 3
+            current_version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if current_version == 1:
+                connection.execute("BEGIN IMMEDIATE")
+                SQLiteMarketDataStore._create_strategy_schema(connection)
+                connection.execute("PRAGMA user_version = 2")
+                connection.commit()
+                current_version = 2
+            if current_version == 2:
+                connection.execute("BEGIN IMMEDIATE")
+                SQLiteMarketDataStore._create_research_schema(connection)
+                connection.execute("PRAGMA user_version = 3")
+                connection.commit()
+                current_version = 3
+            if current_version != 3:
                 raise RuntimeError(f"Unsupported market data schema version: {version}")
             connection.execute("PRAGMA foreign_keys = ON")
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -168,6 +182,74 @@ class SQLiteMarketDataStore:
             )"""
         )
         SQLiteMarketDataStore._create_indexes(connection)
+        SQLiteMarketDataStore._create_strategy_schema(connection)
+        SQLiteMarketDataStore._create_research_schema(connection)
+
+    @staticmethod
+    def _create_strategy_schema(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """CREATE TABLE strategies (
+                strategy_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                description TEXT,
+                status TEXT NOT NULL CHECK(status IN ('active', 'archived')),
+                current_revision INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE strategy_revisions (
+                strategy_id INTEGER NOT NULL REFERENCES strategies(strategy_id),
+                revision INTEGER NOT NULL CHECK(revision > 0),
+                definition_schema_version INTEGER NOT NULL,
+                definition_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(strategy_id, revision)
+            )"""
+        )
+
+    @staticmethod
+    def _create_research_schema(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """CREATE TABLE dataset_snapshots (
+                snapshot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                schema_version INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                instrument_ids_json TEXT NOT NULL,
+                start_date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                interval TEXT NOT NULL,
+                price_basis TEXT NOT NULL,
+                candle_count INTEGER NOT NULL CHECK(candle_count >= 0),
+                warning_count INTEGER NOT NULL CHECK(warning_count >= 0),
+                manifest_json TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE research_runs (
+                run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_id INTEGER NOT NULL REFERENCES dataset_snapshots(snapshot_id),
+                strategy_id INTEGER,
+                strategy_revision INTEGER,
+                configuration_json TEXT NOT NULL,
+                engine_version TEXT,
+                status TEXT NOT NULL CHECK(status IN ('created', 'queued', 'running',
+                    'completed', 'failed', 'cancelled')),
+                created_at TEXT NOT NULL,
+                started_at TEXT,
+                completed_at TEXT,
+                warnings_json TEXT NOT NULL,
+                validation_results_json TEXT NOT NULL,
+                CHECK ((strategy_id IS NULL) = (strategy_revision IS NULL)),
+                FOREIGN KEY(strategy_id, strategy_revision)
+                    REFERENCES strategy_revisions(strategy_id, revision)
+            )"""
+        )
+        connection.execute(
+            "CREATE INDEX ix_research_runs_created ON research_runs(created_at DESC)"
+        )
 
     @staticmethod
     def _create_indexes(connection: sqlite3.Connection) -> None:

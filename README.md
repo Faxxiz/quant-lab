@@ -1,27 +1,30 @@
 # Quant Lab
 
-Quant Lab is a local learning and research foundation for quantitative finance. It is being built in small stages so the owner can understand the software and research methods before adding financial features.
+Quant Lab is a local-first foundation for an agent-led quantitative research system. The agent should conduct the quantitative research; the user should supervise its scope, constraints, evidence and consequential actions rather than manually invent strategies.
 
-It is **not a trading system**. It can import and display historical market data locally. It does not calculate strategies, connect to a broker, or place orders.
+The current application is research infrastructure, not an autonomous trading system. It does not generate strategies, run backtests, monitor markets autonomously, connect to a broker or place orders. No profitability is assumed or claimed.
 
 ## Objectives
 
-Planned long-term work includes broader market data ingestion, a scanner, strategy research, a backtesting engine, paper trading, risk management, research assistance, and a personal dashboard. See [the project overview](docs/01-project-overview.md) for the staged plan.
+Planned work includes immutable research datasets, reproducible experiments, deterministic backtesting and validation, bounded AI-assisted hypothesis generation, paper trading and—only after separate authorization and controls—eventual execution. See [the project overview](docs/01-project-overview.md) and [Research Readiness](docs/09-research-readiness.md).
 
 ## Current status
 
 Implemented today:
 
-- A React and TypeScript page that checks whether the local API is reachable and lets the user retry.
-- A FastAPI `GET /health` endpoint returning `{"status":"ok","service":"quant-lab-api"}`.
+- A React and TypeScript workspace with Market Data, Market Scanner and Strategy Lab pages, plus a shared local API connection status.
+- A FastAPI `GET /health` endpoint returning `{"status":"ok","service":"quant-lab-api"}` and local endpoints for market data, scanner results, strategy definitions, dataset snapshots and research run records.
 - A Vite **development-only** proxy connecting the browser request to the local API.
 - Explicit historical daily OHLCV imports through the `yfinance` adapter, with adjusted prices, validation, local SQLite storage, and import provenance.
 - API endpoints to list stored instruments, filter candles by adjusted or unadjusted price basis, and inspect recent imports; imports are never started in the background.
 - A local Dataset Overview endpoint and workspace section that summarize stored coverage, matching import provenance, and basic quality issues without fetching external data.
 - A basic frontend form to import a requested symbol/date range and inspect stored candles by price basis.
+- Market Scanner calculations for SMA, EMA, RSI and MACD over stored daily close values.
+- Strategy Lab definitions with typed entry/exit conditions, SQLite persistence, immutable revisions and optimistic edit conflict checks. The current manual editor is optional advanced tooling; it is not the intended research workflow.
+- Research Readiness APIs for immutable dataset snapshots and durable research-run records. These preserve selected candle data and provenance but do not evaluate strategies.
 - Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 
-Not implemented: intraday imports, research calculations, authentication, broker integration, or trading. Local frontend coverage uses Vitest, React Testing Library, and Playwright; see [Local validation](#local-validation).
+Not implemented: autonomous hypothesis generation, backtesting, out-of-sample or walk-forward evaluation, news ingestion, paper trading, authentication, broker integration, risk enforcement for a portfolio, or trading execution. Local frontend coverage uses Vitest, React Testing Library, and Playwright; see [Local validation](#local-validation).
 
 ## Technology
 
@@ -170,6 +173,7 @@ The frontend has linting and a TypeScript-plus-Vite build; it does not currently
 - [Git and GitHub](docs/06-git-and-github.md)
 - [Glossary](docs/07-glossary.md)
 - [Market data layer](docs/08-market-data.md)
+- [Research Readiness and dataset snapshots](docs/09-research-readiness.md)
 
 ## Security and development limits
 

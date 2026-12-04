@@ -65,3 +65,116 @@
     }
   }
 }
+
+.strategy-workspace {
+  display: grid;
+  gap: 1.25rem;
+}
+.strategy-layout {
+  display: grid;
+  grid-template-columns: minmax(15rem, 0.75fr) minmax(0, 2fr);
+  gap: 1rem;
+  align-items: start;
+}
+.strategy-list,
+.strategy-editor {
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.75rem;
+  background: hsl(var(--card));
+  padding: 1rem;
+}
+.strategy-list h2,
+.strategy-editor h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+.strategy-list-item {
+  display: grid;
+  width: 100%;
+  gap: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.strategy-list-item:hover,
+.strategy-list-item.active {
+  border-color: hsl(var(--border));
+  background: hsl(var(--muted) / 0.45);
+}
+.strategy-list-item span,
+.strategy-list-item small,
+.muted-copy {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.75rem;
+}
+.strategy-editor {
+  display: grid;
+  gap: 1rem;
+}
+.strategy-editor-heading,
+.strategy-rule-heading,
+.strategy-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.strategy-editor-heading h2,
+.strategy-rule-heading h3 {
+  margin: 0;
+}
+.strategy-meta-grid,
+.strategy-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.strategy-config-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.strategy-field {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+.strategy-rule-section {
+  display: grid;
+  gap: 0.75rem;
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 1rem;
+}
+.strategy-condition {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.2fr) repeat(3, minmax(7rem, 1fr)) auto;
+  align-items: end;
+  gap: 0.6rem;
+}
+.strategy-semantics {
+  margin: 0;
+  border-left: 2px solid hsl(var(--primary));
+  padding: 0.5rem 0.75rem;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+@media (max-width: 980px) {
+  .strategy-layout {
+    grid-template-columns: 1fr;
+  }
+  .strategy-condition {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .strategy-meta-grid,
+  .strategy-config-grid {
+    grid-template-columns: 1fr;
+  }
+}
