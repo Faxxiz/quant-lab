@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import date
 from math import floor, isfinite
 from typing import Literal
@@ -23,6 +24,44 @@ from backend.data.strategies import (
 )
 
 ENGINE_VERSION = "daily-long-v1"
+
+
+@dataclass(frozen=True, slots=True)
+class SimulatedFill:
+    price: float
+    quantity: float
+    fee: float
+    slippage: float
+    cash_delta: float
+
+
+def simulated_fill(
+    side: Literal["buy", "sell"],
+    candle_open: float,
+    quantity: float,
+    fee_rate: float,
+    slippage_rate: float,
+) -> SimulatedFill:
+    """Apply the shared next-open fee/slippage convention to a simulated fill."""
+    if (
+        not all(
+            isfinite(value)
+            for value in (candle_open, quantity, fee_rate, slippage_rate)
+        )
+        or candle_open <= 0
+        or quantity <= 0
+        or fee_rate < 0
+        or slippage_rate < 0
+    ):
+        raise ValueError("Invalid simulated fill inputs")
+    price = candle_open * (1 + slippage_rate if side == "buy" else 1 - slippage_rate)
+    if price <= 0:
+        raise ValueError("Simulated fill price must be positive")
+    notional = quantity * price
+    fee = notional * fee_rate
+    slippage = quantity * abs(price - candle_open)
+    cash_delta = -(notional + fee) if side == "buy" else notional - fee
+    return SimulatedFill(price, quantity, fee, slippage, cash_delta)
 
 
 class BacktestConfiguration(BaseModel):
@@ -298,10 +337,9 @@ def run_backtest(
             qty = min(qty, budget / (px * (1 + fee_rate)))
             qty = _round_quantity(qty, configuration.quantity_precision)
             if qty > 0:
-                notional = qty * px
-                fee = notional * fee_rate
-                slip = qty * (px - candle.open)
-                cash -= notional + fee
+                fill = simulated_fill("buy", candle.open, qty, fee_rate, slip_rate)
+                px, fee, slip = fill.price, fill.fee, fill.slippage
+                cash += fill.cash_delta
                 if cash < -1e-8:
                     raise ArithmeticError("Purchase exceeded available cash")
                 cash = max(cash, 0.0)
@@ -316,11 +354,9 @@ def run_backtest(
                     "and available cash."
                 )
         elif pending == "sell" and quantity > 0:
-            px = candle.open * (1 - slip_rate)
-            notional = quantity * px
-            fee = notional * fee_rate
-            slip = quantity * (candle.open - px)
-            cash += notional - fee
+            fill = simulated_fill("sell", candle.open, quantity, fee_rate, slip_rate)
+            px, fee, slip = fill.price, fill.fee, fill.slippage
+            cash += fill.cash_delta
             gross = quantity * (px - entry_price)
             net = gross - entry_fee - fee
             trades.append(

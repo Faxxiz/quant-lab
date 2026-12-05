@@ -17,7 +17,7 @@ const sections = [
   { name: "Market Scanner", icon: Search, available: true },
   { name: "Strategy Lab", icon: FlaskConical, available: true },
   { name: "Backtesting", icon: ChartNoAxesCombined, available: true },
-  { name: "Paper Trading", icon: Activity, available: false },
+  { name: "Paper Trading", icon: Activity, available: true },
   { name: "Research", icon: Microscope, available: true },
 ] satisfies { name: AppSection; icon: LucideIcon; available: boolean }[];
 

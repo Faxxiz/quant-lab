@@ -214,6 +214,8 @@ def run_cycle(
             {
                 "snapshot_id": snapshot.snapshot_id,
                 "snapshot_hash": snapshot.content_hash,
+                "instrument_id": dataset.instrument_id,
+                "instrument_currency": dataset.currency,
                 "boundaries": {
                     "training": [
                         str(candles[0].session_date),
