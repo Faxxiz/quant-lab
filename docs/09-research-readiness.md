@@ -1,8 +1,8 @@
-# Research Readiness
+# Research Readiness and Agent
 
 ## Current scope
 
-Research Readiness provides local, durable records for exact data selections and runs. A deterministic daily-bar backtester now evaluates saved long-only strategies against verified snapshots. It does not generate hypotheses or execute live trades.
+Research Readiness provides local, durable records for exact data selections and runs. A deterministic daily-bar backtester evaluates saved long-only strategies against verified snapshots. The local Research Agent now generates and evaluates a bounded set of candidates without manual strategy configuration. It does not execute live trades.
 
 A dataset snapshot records selected instrument IDs, inclusive date range, candle interval and price basis. Its canonical manifest contains instrument/provider metadata, the exact candle values, related import records and quality warnings. The manifest is stored independently from mutable market-data rows. A SHA-256 hash of the canonical manifest is checked when the snapshot is retrieved. Creating another snapshot from unchanged inputs produces the same content hash; changing underlying candles does not alter an already saved snapshot.
 
@@ -25,6 +25,21 @@ Current API routes:
 - `POST /research/datasets/snapshots`, `GET /research/datasets/snapshots`, and `GET /research/datasets/snapshots/{snapshot_id}`.
 - `POST /research/runs`, `GET /research/runs`, `GET /research/runs/{run_id}`, and `PATCH /research/runs/{run_id}` for valid lifecycle transitions and recorded validation metadata.
 - `POST /research/backtests` to run a daily, one-instrument, long-only simulation against an existing snapshot and exact strategy revision.
+- `POST /research/agent/cycles` with an optional integer seed (default `17`) to start an asynchronous cycle; `POST /research/agent/cycles/{run_id}/cancel` requests safe cancellation. Read progress, results and history through the research-run routes.
+
+## Autonomous research cycle
+
+The agent chooses the local daily dataset with the most candles among datasets with at least 300 candles. It snapshots at most the latest ten calendar years and generates twelve candidates from supported SMA, EMA, RSI and MACD rules. Candidate definitions use two-condition ALL/ANY entry and exit groups. The recorded seed makes candidate generation repeatable for the same training data. Each candidate gets a new immutable strategy revision and a separate research-run record.
+
+The chronological split is 60% training, 20% selection and 20% final holdout. Training-only prices may set moving-average thresholds. Candidate scoring uses selection return, drawdown, trade sufficiency, two selection subwindows, training-to-selection degradation and a 10 bps fee/slippage stress. Candidates with fewer than ten training or selection trades, a selection drawdown over 50%, or stress return below -25% are rejected. Only the highest ranked survivor advances. The final holdout slice is fetched after this choice is persisted as `selection_frozen`; the existing validation service evaluates that candidate over two holdout windows and fee/slippage scenarios. A candidate is marked validated only when holdout sample and drawdown checks pass. This state is not a profitability claim.
+
+Cycles run in one local background worker, with twelve candidates and a ten-year input bound. Progress and completed candidate experiments are persisted in existing research-run records. Cancellation is checked between candidate operations, so it may wait for a currently running backtest or final validation to finish. A restart does not resume a cycle; startup marks unfinished agent and candidate runs failed with an interruption warning. The API process prevents a second active cycle before accepting a new one.
+
+### Leakage and overfitting limits
+
+The orchestration keeps only training and selection slices in the candidate evaluation path and retrieves the holdout slice after freezing selection. However, all three periods remain in one immutable snapshot in the shared SQLite database. This is a code-level workflow boundary, not a database-enforced permission boundary: other code with snapshot-store access could read holdout candles early. A future phase should provide separate training/selection and sealed holdout stores, or an evaluation service that accepts only a frozen candidate ID and releases holdout results once.
+
+The current agent limits one candidate batch to twelve but does not correct statistically for searching many candidates or for repeated cycles across the same history. It explores parameter variations but does not measure local parameter-neighborhood sensitivity, and profit factor/win rate are recorded rather than used as ranking gates. Two selection windows and one final holdout reduce some selection risk but do not remove overfitting, survivorship bias, or source-data revisions. The user interface labels historical metrics as research evidence, not forecasts. The source universe and current instrument mappings are not point-in-time.
 
 The engine evaluates conditions after each daily close and fills resulting market orders at the next observed candle open, with configured adverse slippage and fees. It does not synthesize missing sessions, pyramid, reverse, or force-close at the end of the snapshot. Open positions are marked to the final close and remain separate from completed trade metrics. Unadjusted OHLC is the execution-oriented mode; adjusted OHLC simulations are explicitly labelled as research prices. The initial benchmark buys at the first open and values a round-trip liquidation at the final close using the same cost settings. Session completeness remains uncertain without exchange calendars.
 
@@ -47,4 +62,4 @@ SQLite schema version 5 persists research-run results and repairs missing snapsh
 
 ## Next research milestone
 
-Before automated strategy exploration, add chronological holdout and walk-forward validation, robustness checks, and controls for repeated hypothesis testing. Only then should a bounded agent research loop choose candidates for evaluation. See the [product roadmap](01-project-overview.md).
+Add sealed holdout access at the persistence/service boundary, controls for repeated hypothesis testing across cycles, broader data-quality and point-in-time universe handling, and stronger candidate robustness checks. Paper trading remains a separate future phase and must not be inferred from a historical validation result. See the [product roadmap](01-project-overview.md).

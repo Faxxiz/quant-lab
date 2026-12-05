@@ -60,6 +60,24 @@ export type BacktestRun = {
   };
 };
 
+export type AgentCycle = {
+  run_id: number;
+  status:
+    "created" | "queued" | "running" | "completed" | "failed" | "cancelled";
+  configuration: Record<string, unknown>;
+  warnings: string[];
+  results: {
+    phase?: string;
+    seed?: number;
+    candidates?: Record<string, unknown>[];
+    selected_candidate?: string | null;
+    boundaries?: Record<string, string[]>;
+    data_warnings?: string[];
+    error?: string;
+    [key: string]: unknown;
+  };
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -89,6 +107,20 @@ export const fetchSnapshots = (signal?: AbortSignal) =>
   });
 export const fetchResearchRuns = (signal?: AbortSignal) =>
   request<BacktestRun[]>("/api/research/runs?limit=100", { signal });
+export const startAgentCycle = (seed = 17) =>
+  request<AgentCycle>("/api/research/agent/cycles", {
+    method: "POST",
+    body: JSON.stringify({ seed }),
+  });
+export const cancelAgentCycle = (runId: number) =>
+  request<AgentCycle>(`/api/research/agent/cycles/${runId}/cancel`, {
+    method: "POST",
+  });
+export const fetchAgentCycles = (signal?: AbortSignal) =>
+  request<AgentCycle[]>("/api/research/runs?limit=100", { signal }).then(
+    (runs) =>
+      runs.filter((run) => run.configuration.kind === "autonomous_agent"),
+  );
 export const createBacktest = (payload: {
   snapshot_id: number;
   strategy_id: number;

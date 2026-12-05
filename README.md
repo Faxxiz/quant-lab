@@ -2,17 +2,17 @@
 
 Quant Lab is a local-first foundation for an agent-led quantitative research system. The agent should conduct the quantitative research; the user should supervise its scope, constraints, evidence and consequential actions rather than manually invent strategies.
 
-The current application is research infrastructure, not an autonomous trading system. It does not generate strategies, run backtests, monitor markets autonomously, connect to a broker or place orders. No profitability is assumed or claimed.
+The current application includes a bounded local autonomous research agent. It generates and evaluates research candidates, but it does not monitor markets continuously, connect to a broker, or place orders. No profitability is assumed or claimed.
 
 ## Objectives
 
-Planned work includes immutable research datasets, reproducible experiments, deterministic backtesting and validation, bounded AI-assisted hypothesis generation, paper trading and—only after separate authorization and controls—eventual execution. See [the project overview](docs/01-project-overview.md) and [Research Readiness](docs/09-research-readiness.md).
+Planned work includes stronger holdout isolation, point-in-time datasets, paper trading and—only after separate authorization and controls—eventual execution. The current agent is deterministic and does not use an LLM. See [the project overview](docs/01-project-overview.md) and [Research Readiness](docs/09-research-readiness.md).
 
 ## Current status
 
 Implemented today:
 
-- A React and TypeScript workspace with Market Data, Market Scanner and Strategy Lab pages, plus a shared local API connection status.
+- A React and TypeScript workspace with Market Data, Market Scanner, Strategy Lab, Backtesting and Research Agent pages, plus a shared local API connection status.
 - A FastAPI `GET /health` endpoint returning `{"status":"ok","service":"quant-lab-api"}` and local endpoints for market data, scanner results, strategy definitions, dataset snapshots and research run records.
 - A Vite **development-only** proxy connecting the browser request to the local API.
 - Explicit historical daily OHLCV imports through the `yfinance` adapter, with adjusted prices, validation, local SQLite storage, and import provenance.
@@ -21,10 +21,13 @@ Implemented today:
 - A basic frontend form to import a requested symbol/date range and inspect stored candles by price basis.
 - Market Scanner calculations for SMA, EMA, RSI and MACD over stored daily close values.
 - Strategy Lab definitions with typed entry/exit conditions, SQLite persistence, immutable revisions and optimistic edit conflict checks. The current manual editor is optional advanced tooling; it is not the intended research workflow.
-- Research Readiness APIs for immutable dataset snapshots and durable research-run records. These preserve selected candle data and provenance but do not evaluate strategies.
+- A deterministic agent that selects the largest local daily dataset with at least 300 candles, snapshots at most the latest ten calendar years, generates twelve seeded candidates, creates immutable strategy revisions, runs training and selection experiments, ranks survivors, then evaluates only the top candidate on a final holdout.
+- Persistent cycle progress, candidate experiments, cancellation, one-cycle-at-a-time protection within the local API process, and interrupted-run marking after restart. The Research page shows candidate metrics, rejection reasons, rank, holdout status and cycle history.
+- Final candidate evaluation through the existing walk-forward validation service with two holdout windows and fee/slippage scenarios. Historical returns are shown as evidence, not forecasts.
+- Deterministic backend orchestration and frontend agent-state tests, alongside the existing test suites.
 - Pytest coverage for health, validation, storage, and API behavior; Ruff configuration for Python checks.
 
-Not implemented: autonomous hypothesis generation, backtesting, out-of-sample or walk-forward evaluation, news ingestion, paper trading, authentication, broker integration, risk enforcement for a portfolio, or trading execution. Local frontend coverage uses Vitest, React Testing Library, and Playwright; see [Local validation](#local-validation).
+Not implemented: news ingestion, paper trading, authentication, broker integration, portfolio-level risk enforcement, or trading execution. Holdout access is controlled by the local orchestration flow, but the shared SQLite store does not enforce a separate access boundary; repeated research cycles and candidate search also leave multiple-testing and overfitting risks. Interrupted cycles are marked failed/interrupted rather than resumed. Local frontend coverage uses Vitest, React Testing Library, and Playwright; see [Local validation](#local-validation).
 
 ## Technology
 

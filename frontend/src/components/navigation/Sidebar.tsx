@@ -18,7 +18,7 @@ const sections = [
   { name: "Strategy Lab", icon: FlaskConical, available: true },
   { name: "Backtesting", icon: ChartNoAxesCombined, available: true },
   { name: "Paper Trading", icon: Activity, available: false },
-  { name: "Research", icon: Microscope, available: false },
+  { name: "Research", icon: Microscope, available: true },
 ] satisfies { name: AppSection; icon: LucideIcon; available: boolean }[];
 
 type SidebarProps = {

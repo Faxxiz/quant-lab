@@ -1,14 +1,19 @@
+import threading
+from datetime import date, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from backend.data.autonomous import run_cycle
 from backend.data.backtesting import (
     ENGINE_VERSION,
     BacktestRequest,
     BacktestValidationError,
     run_backtest,
 )
+from backend.data.models import CandleInterval
 from backend.data.research import (
     DatasetSnapshot,
     DatasetSnapshotRequest,
@@ -23,6 +28,7 @@ from backend.data.research import (
     SQLiteResearchStore,
 )
 from backend.data.research_validation import ValidationConfiguration, run_validation
+from backend.data.storage import SQLiteMarketDataStore
 from backend.data.strategies import SQLiteStrategyStore
 
 router = APIRouter(prefix="/research", tags=["research readiness"])
@@ -34,6 +40,97 @@ async def get_research_store(request: Request) -> SQLiteResearchStore:
 
 async def get_strategy_store(request: Request) -> SQLiteStrategyStore:
     return request.app.state.strategy_store
+
+
+async def get_market_store(request: Request) -> SQLiteMarketDataStore:
+    return request.app.state.market_data_store
+
+
+class AgentStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    seed: int = Field(default=17, ge=0, le=2**32 - 1)
+
+
+@router.post("/agent/cycles", response_model=ResearchRunRecord, status_code=202)
+async def start_agent_cycle(
+    payload: AgentStartRequest,
+    request: Request,
+    store: Annotated[SQLiteResearchStore, Depends(get_research_store)],
+    market: Annotated[SQLiteMarketDataStore, Depends(get_market_store)],
+    strategies: Annotated[SQLiteStrategyStore, Depends(get_strategy_store)],
+) -> ResearchRunRecord:
+    async with request.app.state.agent_async_lock:
+        active = [
+            run
+            for run in store.list_runs(500)
+            if run.configuration.get("kind") == "autonomous_agent"
+            and run.status in {"created", "queued", "running"}
+        ]
+        if active:
+            raise HTTPException(
+                status_code=409, detail="A research cycle is already active"
+            )
+        eligible = [
+            item
+            for item in market.get_coverage().datasets
+            if item.interval == CandleInterval.DAILY and item.candle_count >= 300
+        ]
+        if not eligible:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Research needs a local daily dataset with at least 300 candles."
+                ),
+            )
+        dataset = max(
+            eligible, key=lambda item: (item.candle_count, item.instrument_id)
+        )
+        assert dataset.instrument_id
+        last_date = date.fromisoformat(dataset.last_date)
+        snapshot_start = max(
+            date.fromisoformat(dataset.first_date), last_date - timedelta(days=3650)
+        )
+        initial_snapshot = store.create_snapshot(
+            DatasetSnapshotRequest(
+                instrument_ids=[dataset.instrument_id],
+                start=snapshot_start,
+                end=last_date,
+                interval=CandleInterval.DAILY,
+                price_basis=dataset.price_basis,
+            )
+        )
+        run = store.create_run(
+            ResearchRunCreate(
+                snapshot_id=initial_snapshot.snapshot_id,
+                configuration={"kind": "autonomous_agent", "seed": payload.seed},
+                engine_version=ENGINE_VERSION,
+            )
+        )
+        cancel = threading.Event()
+        request.app.state.agent_cancel[run.run_id] = cancel
+        request.app.state.agent_executor.submit(
+            run_cycle, run.run_id, payload.seed, market, store, strategies, cancel
+        )
+        return run
+
+
+@router.post("/agent/cycles/{run_id}/cancel", response_model=ResearchRunRecord)
+async def cancel_agent_cycle(
+    run_id: int,
+    request: Request,
+    store: Annotated[SQLiteResearchStore, Depends(get_research_store)],
+) -> ResearchRunRecord:
+    run = store.get_run(run_id)
+    if run is None or run.configuration.get("kind") != "autonomous_agent":
+        raise HTTPException(status_code=404, detail="Agent cycle not found")
+    if run.status not in {"created", "queued", "running"}:
+        raise HTTPException(
+            status_code=409, detail="Research cycle is already finished"
+        )
+    event = request.app.state.agent_cancel.get(run_id)
+    if event:
+        event.set()
+    return run
 
 
 class ValidationRequest(BacktestRequest):

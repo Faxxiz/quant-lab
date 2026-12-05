@@ -602,6 +602,7 @@ class SQLiteResearchStore:
                     ResearchRunStatus.CANCELLED,
                 },
                 ResearchRunStatus.RUNNING: {
+                    ResearchRunStatus.RUNNING,
                     ResearchRunStatus.COMPLETED,
                     ResearchRunStatus.FAILED,
                     ResearchRunStatus.CANCELLED,

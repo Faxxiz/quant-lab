@@ -22,6 +22,11 @@ const BacktestingPage = lazy(() =>
     default: module.BacktestingPage,
   })),
 );
+const ResearchAgentPage = lazy(() =>
+  import("./pages/ResearchAgentPage").then((module) => ({
+    default: module.ResearchAgentPage,
+  })),
+);
 
 export type AppSection =
   | "Overview"
@@ -53,6 +58,8 @@ function App() {
             <StrategyLabPage />
           ) : activeSection === "Backtesting" ? (
             <BacktestingPage />
+          ) : activeSection === "Research" ? (
+            <ResearchAgentPage />
           ) : (
             <section className="upcoming-page" aria-labelledby="upcoming-title">
               <p className="eyebrow">Module roadmap</p>
