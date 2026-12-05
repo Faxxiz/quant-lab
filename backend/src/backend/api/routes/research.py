@@ -22,6 +22,7 @@ from backend.data.research import (
     SnapshotIntegrityError,
     SQLiteResearchStore,
 )
+from backend.data.research_validation import ValidationConfiguration, run_validation
 from backend.data.strategies import SQLiteStrategyStore
 
 router = APIRouter(prefix="/research", tags=["research readiness"])
@@ -33,6 +34,74 @@ async def get_research_store(request: Request) -> SQLiteResearchStore:
 
 async def get_strategy_store(request: Request) -> SQLiteStrategyStore:
     return request.app.state.strategy_store
+
+
+class ValidationRequest(BacktestRequest):
+    validation: ValidationConfiguration
+
+
+@router.post(
+    "/validations",
+    response_model=ResearchRunRecord,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_validation(
+    payload: ValidationRequest,
+    store: Annotated[SQLiteResearchStore, Depends(get_research_store)],
+    strategies: Annotated[SQLiteStrategyStore, Depends(get_strategy_store)],
+) -> ResearchRunRecord:
+    """Persist a reproducible chronological validation experiment."""
+    try:
+        snapshot = store.get_snapshot(payload.snapshot_id)
+    except SnapshotIntegrityError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Dataset snapshot not found")
+    strategy = strategies.get(payload.strategy_id, payload.strategy_revision)
+    if strategy is None:
+        raise HTTPException(status_code=404, detail="Strategy revision not found")
+    try:
+        results = await run_in_threadpool(
+            run_validation,
+            snapshot,
+            strategy.definition,
+            payload.configuration,
+            payload.validation,
+        )
+    except (BacktestValidationError, ValueError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    configuration = {
+        "execution": payload.configuration.model_dump(mode="json"),
+        "validation": payload.validation.model_dump(mode="json"),
+        "snapshot_hash": snapshot.content_hash,
+        "strategy_definition_hash": results["training"]["strategy_definition_hash"],
+    }
+    run = store.create_run(
+        ResearchRunCreate(
+            snapshot_id=snapshot.snapshot_id,
+            strategy_id=payload.strategy_id,
+            strategy_revision=payload.strategy_revision,
+            configuration=configuration,
+            engine_version=ENGINE_VERSION,
+        )
+    )
+    store.update_run(run.run_id, ResearchRunStatusUpdate(status="queued"))
+    store.update_run(run.run_id, ResearchRunStatusUpdate(status="running"))
+    return store.update_run(
+        run.run_id,
+        ResearchRunStatusUpdate(
+            status="completed",
+            engine_version=ENGINE_VERSION,
+            validation_results={
+                "snapshot_hash": snapshot.content_hash,
+                "strategy_revision": payload.strategy_revision,
+                "strategy_definition_hash": configuration["strategy_definition_hash"],
+                "status": results["aggregate"]["status"],
+                "profitability_claim_permitted": False,
+            },
+            results=results,
+        ),
+    )  # type: ignore[return-value]
 
 
 @router.post(
