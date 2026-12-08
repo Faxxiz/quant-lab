@@ -14,6 +14,9 @@ from backend.data.validation import normalize_candles
 
 
 class YFinanceProvider(MarketDataProvider):
+    def __init__(self, price_basis: PriceBasis = PriceBasis.ADJUSTED) -> None:
+        self.price_basis = price_basis
+
     @property
     def name(self) -> str:
         return "yfinance"
@@ -23,7 +26,7 @@ class YFinanceProvider(MarketDataProvider):
             "start": start.isoformat(),
             "end": (end + timedelta(days=1)).isoformat(),
             "interval": interval.value,
-            "auto_adjust": True,
+            "auto_adjust": self.price_basis == PriceBasis.ADJUSTED,
             "actions": False,
             "raise_errors": True,
         }
@@ -66,7 +69,7 @@ class YFinanceProvider(MarketDataProvider):
                 candle = Candle(
                     symbol=instrument.symbol,
                     interval=interval,
-                    price_basis=PriceBasis.ADJUSTED,
+                    price_basis=self.price_basis,
                     session_date=timestamp.date(),
                     open=float(row["Open"]),
                     high=float(row["High"]),

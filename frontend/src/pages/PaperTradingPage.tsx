@@ -3,9 +3,11 @@ import {
   controlPaperSession,
   fetchAgentCycles,
   fetchPaperSessions,
+  fetchPaperMarketDataStatus,
   startPaperSession,
   type AgentCycle,
   type PaperSession,
+  type MarketDataOperations,
 } from "../api/research";
 import { Button } from "../components/ui/ActionButton";
 import { Notice } from "../components/ui/Notice";
@@ -15,6 +17,7 @@ type CandidateChoice = { run: AgentCycle; candidate: Record<string, unknown> };
 export function PaperTradingPage() {
   const [cycles, setCycles] = useState<AgentCycle[]>([]);
   const [sessions, setSessions] = useState<PaperSession[]>([]);
+  const [dataStatus, setDataStatus] = useState<MarketDataOperations>({});
   const [selected, setSelected] = useState("");
   const [capital, setCapital] = useState("10000");
   const [error, setError] = useState("");
@@ -22,12 +25,14 @@ export function PaperTradingPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [nextCycles, nextSessions] = await Promise.all([
+      const [nextCycles, nextSessions, nextDataStatus] = await Promise.all([
         fetchAgentCycles(),
         fetchPaperSessions(),
+        fetchPaperMarketDataStatus(),
       ]);
       setCycles(nextCycles);
       setSessions(nextSessions);
+      setDataStatus(nextDataStatus);
       setError("");
     } catch (reason) {
       setError(
@@ -211,6 +216,7 @@ export function PaperTradingPage() {
             <SessionCard
               key={session.session_id}
               session={session}
+              dataStatus={dataStatus[String(session.instrument_id)]}
               onControl={control}
             />
           ))
@@ -222,9 +228,11 @@ export function PaperTradingPage() {
 
 function SessionCard({
   session,
+  dataStatus,
   onControl,
 }: {
   session: PaperSession;
+  dataStatus?: MarketDataOperations[string];
   onControl: (
     sessionId: string,
     action: "pause" | "resume" | "stop",
@@ -293,6 +301,42 @@ function SessionCard({
         <span>Last candle: {session.last_date ?? "—"}</span>
         <span>Updated: {session.last_success_at ?? "—"}</span>
       </div>
+
+      {session.status === "active" && (
+        <div
+          className="mt-3 rounded border border-border/70 p-3 text-sm"
+          aria-label="Market data operations"
+        >
+          <strong>
+            {session.last_date &&
+            dataStatus?.latest_candle_date &&
+            session.last_date < dataStatus.latest_candle_date
+              ? "Processing new data"
+              : dataStatus?.status === "fetching" ||
+                  dataStatus?.status === "retrying"
+                ? "Checking for new market data"
+                : "Waiting for new market data"}
+          </strong>
+          <p>
+            Latest candle:{" "}
+            {dataStatus?.latest_candle_date ?? session.last_date ?? "Unknown"}
+          </p>
+          <p>
+            Last successful update:{" "}
+            {dataStatus?.last_success_at ?? "No automatic update yet"}
+          </p>
+          {dataStatus?.next_check_at && (
+            <p>
+              Next check: {new Date(dataStatus.next_check_at).toLocaleString()}
+            </p>
+          )}
+          {dataStatus?.last_error && (
+            <p className="text-destructive">
+              {dataStatus.last_error} · retry {dataStatus.retry_count ?? 0}
+            </p>
+          )}
+        </div>
+      )}
 
       {session.pending_orders.length > 0 && (
         <p className="mt-3 text-sm">

@@ -32,6 +32,11 @@ async def list_sessions(store: Annotated[PaperTradingStore, Depends(get_store)])
     return store.list()
 
 
+@router.get("/market-data-status")
+async def market_data_status(request: Request):
+    return request.app.state.market_data_scheduler.status()
+
+
 @router.post("/sessions", status_code=201)
 async def start_session(
     payload: PaperSessionCreate,

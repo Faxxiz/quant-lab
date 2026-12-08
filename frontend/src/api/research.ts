@@ -169,6 +169,21 @@ export type PaperSession = {
   }[];
 };
 
+export type MarketDataOperations = Record<
+  string,
+  {
+    status?: string;
+    latest_candle_date?: string | null;
+    last_success_at?: string;
+    next_check_at?: string;
+    last_error?: string | null;
+    retry_count?: number;
+  }
+>;
+
+export const fetchPaperMarketDataStatus = () =>
+  paperRequest<MarketDataOperations>("/api/paper-trading/market-data-status");
+
 async function paperRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,

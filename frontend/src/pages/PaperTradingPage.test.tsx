@@ -64,6 +64,9 @@ describe("PaperTradingPage", () => {
             : [],
         ),
       ),
+      http.get("/api/paper-trading/market-data-status", () =>
+        HttpResponse.json({}),
+      ),
       http.post("/api/paper-trading/sessions", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         expect(body.research_run_id).toBe(17);

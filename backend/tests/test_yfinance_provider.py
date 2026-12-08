@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.data.models import CandleInterval, Instrument
+from backend.data.models import CandleInterval, Instrument, PriceBasis
 
 
 class HistoryRows:
@@ -77,3 +77,32 @@ def test_yfinance_provider_rejects_missing_applicable_volume(monkeypatch) -> Non
             start=date(2026, 1, 1),
             end=date(2026, 1, 5),
         )
+
+
+def test_yfinance_provider_can_request_unadjusted_daily_prices(monkeypatch) -> None:
+    requested = {}
+    timestamp = SimpleNamespace(date=lambda: date(2026, 1, 2))
+    history = HistoryRows(
+        [(timestamp, {"Open": 10, "High": 12, "Low": 9, "Close": 11, "Volume": 5})]
+    )
+
+    class Ticker:
+        def __init__(self, _symbol):
+            pass
+
+        def history(self, **kwargs):
+            requested.update(kwargs)
+            return history
+
+    import backend.data.providers.yfinance_provider as provider_module
+
+    monkeypatch.setattr(provider_module.yf, "Ticker", Ticker)
+    candles = provider_module.YFinanceProvider(PriceBasis.UNADJUSTED).fetch_history(
+        Instrument(symbol="TEST", provider_symbol="TEST"),
+        interval=CandleInterval.DAILY,
+        start=date(2026, 1, 1),
+        end=date(2026, 1, 5),
+    )
+
+    assert requested["auto_adjust"] is False
+    assert candles[0].price_basis == PriceBasis.UNADJUSTED

@@ -1,11 +1,12 @@
 from calendar import monthrange
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from backend.data.importing import import_daily_history
 from backend.data.models import (
     AssetType,
     Candle,
@@ -18,7 +19,6 @@ from backend.data.models import (
 )
 from backend.data.providers.base import MarketDataProvider
 from backend.data.storage import InstrumentIdentityError, SQLiteMarketDataStore
-from backend.data.validation import normalize_candles
 
 router = APIRouter(prefix="/data", tags=["market data"])
 MAX_IMPORT_YEARS = 10
@@ -106,54 +106,19 @@ async def import_history(
         instrument = _import_instrument(request, store, provider.name)
     except InstrumentIdentityError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
-    provider_parameters = {
-        "provider_name": provider.name,
-        "provider_symbol": instrument.provider_symbol,
-        "interval": request.interval.value,
-        "price_basis": PriceBasis.ADJUSTED.value,
-        "parameters": provider.request_parameters(
-            instrument, request.interval, request.start, request.end
-        ),
-    }
     try:
-        candles = await run_in_threadpool(
-            provider.fetch_history,
+        imported = await run_in_threadpool(
+            import_daily_history,
+            store,
+            provider,
             instrument,
-            request.interval,
             request.start,
             request.end,
         )
-        normalized = normalize_candles(candles)
-        if any(
-            candle.symbol != instrument.symbol
-            or candle.interval != request.interval
-            or candle.session_date is None
-            or not request.start <= candle.session_date <= request.end
-            or candle.source != provider.name
-            for candle in normalized
-        ):
-            raise ValueError(
-                "Provider returned candles outside the requested data contract"
-            )
     except (RuntimeError, ValueError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
-
-    if any(candle.price_basis != PriceBasis.ADJUSTED for candle in normalized):
-        raise HTTPException(
-            status_code=502,
-            detail="Provider returned candles with an unexpected price basis",
-        )
     try:
-        return store.save_import(
-            instrument,
-            normalized,
-            requested_start=request.start,
-            requested_end=request.end,
-            source=provider.name,
-            price_basis=PriceBasis.ADJUSTED,
-            imported_at=datetime.now(UTC),
-            provider_parameters=provider_parameters,
-        )
+        return imported
     except InstrumentIdentityError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except (RuntimeError, ValueError) as error:

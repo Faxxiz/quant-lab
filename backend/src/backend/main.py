@@ -14,6 +14,7 @@ from backend.api.routes.paper_trading import router as paper_trading_router
 from backend.api.routes.research import router as research_router
 from backend.api.routes.scanner import router as scanner_router
 from backend.api.routes.strategies import router as strategies_router
+from backend.data.market_data_scheduler import MarketDataScheduler
 from backend.data.models import CandleInterval
 from backend.data.paper_trading import PaperTradingStore
 from backend.data.research import ResearchRunStatusUpdate, SQLiteResearchStore
@@ -33,6 +34,10 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     application.state.strategy_store = SQLiteStrategyStore(database_path)
     application.state.research_store = SQLiteResearchStore(database_path)
     application.state.paper_trading_store = PaperTradingStore(database_path)
+    application.state.market_data_scheduler = MarketDataScheduler(
+        application.state.market_data_store, application.state.paper_trading_store
+    )
+    application.state.market_data_scheduler.start()
     application.state.agent_executor = ThreadPoolExecutor(
         max_workers=1, thread_name_prefix="quant-research"
     )
@@ -99,6 +104,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        application.state.market_data_scheduler.stop()
         paper_task.cancel()
         await asyncio.gather(paper_task, return_exceptions=True)
         application.state.agent_executor.shutdown(wait=False, cancel_futures=True)
