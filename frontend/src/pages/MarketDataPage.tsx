@@ -81,6 +81,7 @@ function MarketDataPage() {
         symbol,
         ...(providerSymbol ? { provider_symbol: providerSymbol } : {}),
         ...(exchange ? { exchange } : {}),
+        currency: "USD",
         asset_type: assetType,
         start: startDate,
         end: endDate,
@@ -204,15 +205,20 @@ function MarketDataPage() {
             />
           </label>
           <label className="field-label">
-            Exchange / venue <span aria-hidden="true">(optional)</span>
+            US exchange code
             <Input
               className="h-9 bg-input/20"
+              required
               maxLength={32}
               value={exchangeInput}
               onChange={(event) => setExchangeInput(event.target.value)}
-              placeholder="XNAS"
+              placeholder="NMS or NYQ"
               autoComplete="off"
             />
+            <span className="text-xs text-muted-foreground">
+              Required for research eligibility. A ticker symbol alone does not
+              confirm a US listing.
+            </span>
           </label>
           <SelectField
             label="Asset type"
@@ -223,8 +229,6 @@ function MarketDataPage() {
             options={[
               { value: "stock", label: "Stock" },
               { value: "etf", label: "ETF" },
-              { value: "index", label: "Index" },
-              { value: "crypto", label: "Cryptocurrency" },
             ]}
           />
           <DatePickerField

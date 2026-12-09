@@ -97,7 +97,7 @@ pnpm lint    # run ESLint
 pnpm build   # type-check, then create the Vite production bundle
 ```
 
-The frontend has no automated test command yet. A build is not a substitute for behavioral tests.
+Frontend behavior is covered by Vitest and React Testing Library; run `pnpm --dir frontend test`. The production build also runs TypeScript project checks. Repository-wide validation is `pnpm check`.
 
 ## Import and inspect market data
 

@@ -4,7 +4,13 @@ from types import SimpleNamespace
 
 import backend.data.autonomous as autonomous
 from backend.data.autonomous import generate_candidates
-from backend.data.models import Candle, CandleInterval, Instrument, PriceBasis
+from backend.data.models import (
+    AssetType,
+    Candle,
+    CandleInterval,
+    Instrument,
+    PriceBasis,
+)
 from backend.data.research import (
     DatasetSnapshotRequest,
     ResearchRunCreate,
@@ -40,7 +46,12 @@ def test_cycle_persists_experiments_and_opens_holdout_after_freeze(
     research = SQLiteResearchStore(path)
     strategies = SQLiteStrategyStore(path)
     instrument_id = market.save_instrument(
-        Instrument(symbol="SYN", provider_symbol="SYN")
+        Instrument(
+            symbol="SYN",
+            provider_symbol="SYN",
+            exchange="NYQ",
+            currency="USD",
+        )
     )
     first = date(2020, 1, 1)
     candles = []
@@ -61,6 +72,31 @@ def test_cycle_persists_experiments_and_opens_holdout_after_freeze(
             )
         )
     market.save_candles(candles)
+    unsupported_id = market.save_instrument(
+        Instrument(
+            symbol="COIN",
+            provider_symbol="COIN",
+            asset_type=AssetType.CRYPTO,
+            currency="USD",
+        )
+    )
+    market.save_candles(
+        [
+            Candle(
+                instrument_id=unsupported_id,
+                symbol="COIN",
+                interval=CandleInterval.DAILY,
+                session_date=first + timedelta(days=index),
+                open=200 + index * 0.1,
+                high=201 + index * 0.1,
+                low=199 + index * 0.1,
+                close=200 + index * 0.1,
+                source="synthetic",
+                price_basis=PriceBasis.ADJUSTED,
+            )
+            for index in range(330)
+        ]
+    )
     snapshot = research.create_snapshot(
         DatasetSnapshotRequest(
             instrument_ids=[instrument_id],
@@ -107,6 +143,7 @@ def test_cycle_persists_experiments_and_opens_holdout_after_freeze(
 
     completed = research.get_run(cycle.run_id)
     assert completed.status == ResearchRunStatus.COMPLETED
+    assert completed.results["instrument_id"] == instrument_id
     assert completed.results["holdout_accessed_after_selection_freeze"] is True
     assert completed.results["selected_candidate"]
     experiments = [

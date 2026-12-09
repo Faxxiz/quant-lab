@@ -6,7 +6,7 @@
 
 Quant Lab is intended to become a local-first, agent-led quantitative research system. The agent should generate and test research hypotheses, validate candidate strategies and explain its evidence. The user supervises the research universe, constraints, uncertainty and authorization of consequential actions; they should not need to write trading rules or choose indicators.
 
-This is the product direction, not a claim about current capability or profitability. No autonomous research loop, backtest engine, paper trading, broker connection or live execution currently exists. A future LLM may help propose hypotheses and explain results, but deterministic project code must own numerical calculations, validation gates, risk enforcement and any order logic.
+The workspace now includes bounded deterministic candidate research, a backtest engine, walk-forward validation, and local simulated paper sessions. These are research tools, not claims about profitability. There is no broker connection or live execution. Deterministic project code owns numerical calculations, validation gates, and simulation logic; no LLM makes financial calculations or executes trades.
 
 ## Current architecture
 
@@ -16,10 +16,10 @@ flowchart LR
     API --> Market[Market data and SQLite]
     API --> Strategy[Versioned strategy definitions]
     API --> Research[Immutable dataset snapshots and research run records]
-    Research -. later .-> Engine[Deterministic evaluation and backtesting]
-    Engine -. later .-> Agent[Bounded AI-assisted research orchestration]
+    Research --> Engine[Deterministic evaluation and backtesting]
+    Engine --> Agent[Bounded deterministic research orchestration]
     Agent -. later .-> Intelligence[Versioned external information]
-    Agent -. later .-> Paper[Paper trading and monitoring]
+    Agent --> Paper[Local paper trading and data monitoring]
     Paper -. separately authorized future capability .-> Execution[Controlled execution boundary]
 ```
 
@@ -31,20 +31,21 @@ The solid lines represent current application components. Dashed components are 
 - Explicit daily historical imports through the current yfinance adapter, instrument identity and provider mappings, price bases, import provenance, candle browsing and Dataset Coverage checks.
 - Market Scanner calculations for SMA, EMA, RSI and MACD using stored daily closes.
 - Strategy Lab API and manual editor for saving typed, versioned strategy definitions.
-- Research Readiness APIs for creating immutable dataset snapshots and durable research-run records. These records can reference a strategy revision, but no strategy evaluation occurs.
+- Research APIs for immutable dataset snapshots, deterministic backtests, walk-forward validation, and bounded autonomous candidate evaluation.
+- Paper trading with an append-only local event ledger, duplicate-candle protection, explicit pause/resume/stop controls, and scheduled daily data updates for active sessions.
+- An initial experiment metadata gate for stock/ETF, USD, and recognized US exchanges. It does not independently verify listings because instrument metadata is currently user supplied.
 
 ## Internal research infrastructure
 
-- Deterministic indicator functions with documented conventions and tests.
+- Deterministic indicator, backtest, validation, and ledger calculations with documented conventions and tests.
 - Validated strategy definition schemas and immutable revisions.
 - SQLite migration/versioning, source lineage and local dataset snapshot payloads with content hashes.
-- Research run records that hold the exact snapshot and optional strategy revision references.
+- Research run records that hold exact snapshot and strategy revision references, lifecycle status, results, and validation evidence.
 
 ## Planned autonomous capabilities
 
 - Broader and more suitable historical data, point-in-time instrument universes, and explicit data quality gates.
-- Deterministic historical evaluation with realistic signal timing, costs, slippage and risk constraints.
-- Out-of-sample, walk-forward and robustness validation that controls overfitting and repeated testing.
+- Stronger out-of-sample isolation, point-in-time instrument universes, and controls for repeated testing and overfitting.
 - Bounded AI-assisted hypothesis generation and research orchestration, with project code authoritative for every calculation and gate.
 - Global Intelligence that stores versioned, time-aware external information for research without leaking future knowledge.
 - Paper trading and monitoring before any separately approved live execution work.

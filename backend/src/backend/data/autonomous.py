@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 from backend.data.backtesting import ENGINE_VERSION, BacktestConfiguration, run_backtest
+from backend.data.eligibility import experiment_eligibility_reason
 from backend.data.models import CandleInterval, PriceBasis
 from backend.data.research import (
     DatasetSnapshot,
@@ -185,14 +186,17 @@ def run_cycle(
         research.update_run(
             run_id, ResearchRunStatusUpdate(status="running", results=progress)
         )
-        available = [
-            d
-            for d in market.get_coverage().datasets
-            if d.interval == CandleInterval.DAILY and d.candle_count >= 300
-        ]
+        available = []
+        for dataset in market.get_coverage().datasets:
+            if dataset.interval != CandleInterval.DAILY or dataset.candle_count < 300:
+                continue
+            instrument = market.get_instrument(dataset.instrument_id)
+            if instrument and experiment_eligibility_reason(instrument) is None:
+                available.append(dataset)
         if not available:
             raise ValueError(
-                "Research needs a local daily dataset with at least 300 candles."
+                "Research needs at least 300 daily candles for an instrument with "
+                "stock/ETF, USD, and recognized US exchange metadata."
             )
         dataset = max(
             available, key=lambda item: (item.candle_count, item.instrument_id)

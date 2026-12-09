@@ -12,7 +12,7 @@ import {
 import { Button } from "../ui/ActionButton";
 
 const sections = [
-  { name: "Overview", icon: LayoutDashboard, available: false },
+  { name: "Overview", icon: LayoutDashboard, available: true },
   { name: "Market Data", icon: Database, available: true },
   { name: "Market Scanner", icon: Search, available: true },
   { name: "Strategy Lab", icon: FlaskConical, available: true },

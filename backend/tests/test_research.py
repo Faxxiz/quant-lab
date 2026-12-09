@@ -454,7 +454,7 @@ def test_snapshot_and_run_http_endpoints(stores):
 def test_backtest_api_persists_chart_ready_results_for_exact_strategy_revision(stores):
     _, market, research, strategy_store = stores
     instrument_id = market.save_instrument(
-        Instrument(symbol="BT", provider_symbol="BT")
+        Instrument(symbol="BT", provider_symbol="BT", exchange="NYQ", currency="USD")
     )
     market.save_candles(
         [

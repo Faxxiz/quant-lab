@@ -121,6 +121,8 @@ def test_store_initializes_once_at_startup_and_keeps_unique_indexes(
 def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     payload = {
         "symbol": "TEST",
+        "exchange": "NYQ",
+        "currency": "USD",
         "start": "2026-01-01",
         "end": "2026-01-05",
     }
@@ -172,6 +174,46 @@ def test_import_is_explicit_idempotent_and_retrievable(data_client) -> None:
     assert coverage.json()["instrument_count"] == 1
     assert coverage.json()["candle_count"] == 1
     assert coverage.json()["datasets"][0]["provider"] == "stub"
+
+
+def test_import_rejects_unsupported_asset_before_provider_fetch(data_client) -> None:
+    response = request(
+        "POST",
+        "/data/import",
+        json={
+            "symbol": "COIN",
+            "asset_type": "crypto",
+            "exchange": "CCC",
+            "currency": "USD",
+            "start": "2026-01-01",
+            "end": "2026-01-05",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "Only equities and ETFs" in response.json()["detail"]
+    assert data_client.calls == 0
+    assert data_client.store.list_instruments() == []
+
+
+@pytest.mark.parametrize("exchange", [None, "LSE"])
+def test_import_requires_recognized_us_exchange_metadata(data_client, exchange) -> None:
+    response = request(
+        "POST",
+        "/data/import",
+        json={
+            "symbol": "TEST",
+            "exchange": exchange,
+            "currency": "USD",
+            "start": "2026-01-01",
+            "end": "2026-01-05",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "recognized US listing venue" in response.json()["detail"]
+    assert data_client.calls == 0
+    assert data_client.store.list_instruments() == []
 
 
 def test_coverage_endpoint_empty_database_has_valid_response(data_client) -> None:
@@ -569,10 +611,20 @@ def test_symbol_alias_is_ambiguous_but_instrument_id_is_unambiguous(
     data_client,
 ) -> None:
     first_id = data_client.store.save_instrument(
-        Instrument(symbol="DUPE", provider_symbol="DUPE.XNAS", exchange="XNAS")
+        Instrument(
+            symbol="DUPE",
+            provider_symbol="DUPE.NMS",
+            exchange="NMS",
+            currency="USD",
+        )
     )
     second_id = data_client.store.save_instrument(
-        Instrument(symbol="DUPE", provider_symbol="DUPE.XNYS", exchange="XNYS")
+        Instrument(
+            symbol="DUPE",
+            provider_symbol="DUPE.NYQ",
+            exchange="NYQ",
+            currency="USD",
+        )
     )
 
     assert request("GET", "/data/candles?symbol=DUPE").status_code == 409
@@ -594,10 +646,20 @@ def test_symbol_alias_is_ambiguous_but_instrument_id_is_unambiguous(
 
 def test_ambiguous_symbol_import_is_rejected_before_provider_fetch(data_client) -> None:
     data_client.store.save_instrument(
-        Instrument(symbol="DUPE", provider_symbol="DUPE.XNAS", exchange="XNAS")
+        Instrument(
+            symbol="DUPE",
+            provider_symbol="DUPE.NMS",
+            exchange="NMS",
+            currency="USD",
+        )
     )
     data_client.store.save_instrument(
-        Instrument(symbol="DUPE", provider_symbol="DUPE.XNYS", exchange="XNYS")
+        Instrument(
+            symbol="DUPE",
+            provider_symbol="DUPE.NYQ",
+            exchange="NYQ",
+            currency="USD",
+        )
     )
 
     response = request(
@@ -613,7 +675,12 @@ def test_ambiguous_symbol_import_is_rejected_before_provider_fetch(data_client) 
 
 def test_distinct_provider_listing_can_share_display_symbol(data_client) -> None:
     original_id = data_client.store.save_instrument(
-        Instrument(symbol="DUPE", provider_symbol="SHARED", exchange="XNAS")
+        Instrument(
+            symbol="DUPE",
+            provider_symbol="SHARED",
+            exchange="NYQ",
+            currency="USD",
+        )
     )
     response = request(
         "POST",
@@ -621,7 +688,8 @@ def test_distinct_provider_listing_can_share_display_symbol(data_client) -> None
         json={
             "symbol": "DUPE",
             "provider_symbol": "SHARED",
-            "exchange": "XNAS",
+            "exchange": "NYQ",
+            "currency": "USD",
             "start": "2026-01-01",
             "end": "2026-01-05",
         },
@@ -635,7 +703,8 @@ def test_distinct_provider_listing_can_share_display_symbol(data_client) -> None
         json={
             "symbol": "DUPE",
             "provider_symbol": "SHARED",
-            "exchange": "XNYS",
+            "exchange": "NMS",
+            "currency": "USD",
             "start": "2026-01-01",
             "end": "2026-01-05",
         },
@@ -643,9 +712,9 @@ def test_distinct_provider_listing_can_share_display_symbol(data_client) -> None
     assert second_listing.status_code == 200
     new_id = second_listing.json()["instrument_id"]
     assert new_id != original_id
-    assert [
+    assert {
         item["instrument_id"] for item in request("GET", "/data/instruments").json()
-    ] == [original_id, new_id]
+    } == {original_id, new_id}
     ambiguous_mapping = request(
         "POST",
         "/data/import",
@@ -674,6 +743,8 @@ def test_import_rejects_provider_data_outside_requested_range(data_client) -> No
         "/data/import",
         json={
             "symbol": "TEST",
+            "exchange": "NYQ",
+            "currency": "USD",
             "start": "2026-01-01",
             "end": "2026-01-05",
         },
@@ -713,6 +784,8 @@ def test_health_remains_available_during_slow_market_data_import(data_client) ->
                     "/data/import",
                     json={
                         "symbol": "TEST",
+                        "exchange": "NYQ",
+                        "currency": "USD",
                         "start": "2026-01-01",
                         "end": "2026-01-05",
                     },

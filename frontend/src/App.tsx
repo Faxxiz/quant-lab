@@ -7,6 +7,11 @@ const MarketDataPage = lazy(() =>
     default: module.MarketDataPage,
   })),
 );
+const OverviewPage = lazy(() =>
+  import("./pages/OverviewPage").then((module) => ({
+    default: module.OverviewPage,
+  })),
+);
 const MarketScannerPage = lazy(() =>
   import("./pages/MarketScannerPage").then((module) => ({
     default: module.MarketScannerPage,
@@ -43,7 +48,7 @@ export type AppSection =
   | "Research";
 
 function App() {
-  const [activeSection, setActiveSection] = useState<AppSection>("Market Data");
+  const [activeSection, setActiveSection] = useState<AppSection>("Overview");
 
   return (
     <TooltipProvider>
@@ -55,7 +60,9 @@ function App() {
             </div>
           }
         >
-          {activeSection === "Market Data" ? (
+          {activeSection === "Overview" ? (
+            <OverviewPage onNavigate={setActiveSection} />
+          ) : activeSection === "Market Data" ? (
             <MarketDataPage />
           ) : activeSection === "Market Scanner" ? (
             <MarketScannerPage />

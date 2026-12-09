@@ -13,6 +13,10 @@ from backend.data.backtesting import (
     BacktestValidationError,
     run_backtest,
 )
+from backend.data.eligibility import (
+    experiment_eligibility_reason,
+    require_experiment_eligible,
+)
 from backend.data.models import CandleInterval
 from backend.data.research import (
     DatasetSnapshot,
@@ -70,16 +74,19 @@ async def start_agent_cycle(
             raise HTTPException(
                 status_code=409, detail="A research cycle is already active"
             )
-        eligible = [
-            item
-            for item in market.get_coverage().datasets
-            if item.interval == CandleInterval.DAILY and item.candle_count >= 300
-        ]
+        eligible = []
+        for item in market.get_coverage().datasets:
+            if item.interval != CandleInterval.DAILY or item.candle_count < 300:
+                continue
+            instrument = market.get_instrument(item.instrument_id)
+            if instrument and experiment_eligibility_reason(instrument) is None:
+                eligible.append(item)
         if not eligible:
             raise HTTPException(
                 status_code=422,
                 detail=(
-                    "Research needs a local daily dataset with at least 300 candles."
+                    "Research needs at least 300 daily candles for an instrument "
+                    "with stock/ETF, USD, and recognized US exchange metadata."
                 ),
             )
         dataset = max(
@@ -154,6 +161,11 @@ async def create_validation(
         raise HTTPException(status_code=422, detail=str(error)) from error
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Dataset snapshot not found")
+    try:
+        for instrument in snapshot.manifest.instruments:
+            require_experiment_eligible(instrument)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     strategy = strategies.get(payload.strategy_id, payload.strategy_revision)
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy revision not found")
@@ -216,6 +228,11 @@ async def create_backtest(
         raise HTTPException(status_code=422, detail=str(error)) from error
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Dataset snapshot not found")
+    try:
+        for instrument in snapshot.manifest.instruments:
+            require_experiment_eligible(instrument)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     strategy = strategies.get(payload.strategy_id, payload.strategy_revision)
     if strategy is None:
         raise HTTPException(status_code=404, detail="Strategy revision not found")

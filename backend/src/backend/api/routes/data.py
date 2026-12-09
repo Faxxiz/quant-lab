@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from backend.data.eligibility import require_experiment_eligible
 from backend.data.importing import import_daily_history
 from backend.data.models import (
     AssetType,
@@ -106,6 +107,10 @@ async def import_history(
         instrument = _import_instrument(request, store, provider.name)
     except InstrumentIdentityError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    try:
+        require_experiment_eligible(instrument)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     try:
         imported = await run_in_threadpool(
             import_daily_history,

@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from backend.data.eligibility import experiment_eligibility_reason
 from backend.data.importing import import_daily_history
 from backend.data.models import CandleInterval, PriceBasis
 from backend.data.providers.yfinance_provider import YFinanceProvider
@@ -39,14 +40,23 @@ class MarketDataScheduler:
         self._thread = threading.Thread(
             target=self._run, name="quant-market-data-scheduler", daemon=True
         )
-        self._thread.start()
+        try:
+            self._thread.start()
+        except Exception:
+            with self._registry_lock:
+                self._running_paths.discard(self.path)
+            self._thread = None
+            raise
 
     def stop(self) -> None:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=10)
-        with self._registry_lock:
-            self._running_paths.discard(self.path)
+            # Keep ownership registered if a provider call is still blocked.
+            # A second worker must not start against the same database.
+            if not self._thread.is_alive():
+                with self._registry_lock:
+                    self._running_paths.discard(self.path)
 
     def status(self) -> dict[int, dict[str, Any]]:
         with self._lock:
@@ -59,12 +69,16 @@ class MarketDataScheduler:
 
     def _run(self) -> None:
         # Run immediately after startup, then at a deliberately low frequency.
-        while not self._stop.is_set():
-            try:
-                self._check_active_sessions()
-            except Exception as error:
-                self._publish(0, status="error", last_error=str(error))
-            self._stop.wait(self.CHECK_INTERVAL_SECONDS)
+        try:
+            while not self._stop.is_set():
+                try:
+                    self._check_active_sessions()
+                except Exception as error:
+                    self._publish(0, status="error", last_error=str(error))
+                self._stop.wait(self.CHECK_INTERVAL_SECONDS)
+        finally:
+            with self._registry_lock:
+                self._running_paths.discard(self.path)
 
     def _check_active_sessions(self) -> None:
         sessions = [s for s in self.paper.list() if s["status"] == "active"]
@@ -87,6 +101,17 @@ class MarketDataScheduler:
             instrument = self.market.get_instrument(instrument_id)
             if instrument is None:
                 raise ValueError(f"Instrument {instrument_id} is unavailable")
+            eligibility_error = experiment_eligibility_reason(instrument)
+            if eligibility_error:
+                self._publish(
+                    instrument_id,
+                    status="error",
+                    last_error=(
+                        f"{instrument.symbol} is not eligible: {eligibility_error}"
+                    ),
+                    retry_count=0,
+                )
+                return
             provider_keys = [
                 item
                 for item in instrument.provider_identifiers

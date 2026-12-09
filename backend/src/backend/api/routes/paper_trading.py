@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from backend.data.eligibility import require_experiment_eligible
 from backend.data.models import CandleInterval
 from backend.data.paper_trading import PaperSessionCreate, PaperTradingStore
 from backend.data.research import SQLiteResearchStore
@@ -94,6 +95,10 @@ async def start_session(
     instrument = market.get_instrument(instrument_id)
     if instrument is None or not instrument.currency:
         raise HTTPException(422, "Candidate instrument currency is unavailable")
+    try:
+        require_experiment_eligible(instrument)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
     if strategy.definition.price_basis != basis:
         raise HTTPException(
             422, "Candidate price basis does not match its research dataset"

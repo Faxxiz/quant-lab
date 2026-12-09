@@ -239,7 +239,18 @@ def test_session_admission_rejects_candidate_without_validation():
     assert "failed validation" in error.value.detail
 
 
-def test_session_admission_freezes_exact_validated_revision(tmp_path):
+@pytest.mark.parametrize(
+    "asset_type,exchange,currency,admitted",
+    [
+        ("stock", "NYQ", "USD", True),
+        ("crypto", "CCC", "USD", False),
+        ("stock", None, "USD", False),
+        ("etf", "LSE", "GBP", False),
+    ],
+)
+def test_session_admission_checks_universe_and_freezes_revision(
+    tmp_path, asset_type, exchange, currency, admitted
+):
     strategy_definition = definition()
     candidate = {
         "candidate_id": "candidate-1",
@@ -286,13 +297,23 @@ def test_session_admission_freezes_exact_validated_revision(tmp_path):
             SimpleNamespace(get_run=lambda _: run, get_snapshot=lambda _: snapshot),
             SimpleNamespace(get=lambda *_: record),
             SimpleNamespace(
-                get_instrument=lambda _: SimpleNamespace(currency="USD"),
+                get_instrument=lambda _: SimpleNamespace(
+                    symbol="TEST",
+                    asset_type=asset_type,
+                    exchange=exchange,
+                    currency=currency,
+                ),
                 get_candles=lambda *_args, **_kwargs: candles(),
             ),
         )
 
     import asyncio
 
-    assert asyncio.run(invoke()) == {"session_id": "paper-1"}
-    assert captured["args"][2] == strategy_definition
-    assert captured["args"][6:8] == (2, 1)
+    if admitted:
+        assert asyncio.run(invoke()) == {"session_id": "paper-1"}
+        assert captured["args"][2] == strategy_definition
+        assert captured["args"][6:8] == (2, 1)
+    else:
+        with pytest.raises(HTTPException, match="not eligible"):
+            asyncio.run(invoke())
+        assert "args" not in captured

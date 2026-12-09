@@ -6,7 +6,7 @@ The backend is a local Python 3.12+ service built with FastAPI. It exposes a hea
 { "status": "ok", "service": "quant-lab-api" }
 ```
 
-FastAPI defines the application and routes; Uvicorn runs the HTTP server. There is no authentication, strategy evaluation, broker connection, or order execution.
+FastAPI defines the local API and routes; Uvicorn runs the HTTP server. The backend includes deterministic research, validation, backtesting, and simulated paper trading. There is no authentication, broker connection, or live order execution.
 
 ## Market data
 
