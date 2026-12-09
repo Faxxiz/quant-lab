@@ -99,7 +99,7 @@ def test_v2_migration_preserves_market_data_and_provenance(tmp_path):
     migrated = SQLiteMarketDataStore(path)
     assert migrated.list_instruments()[0].symbol == "KEEP"
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
         tables = {
             row[0]
             for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")

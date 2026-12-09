@@ -8,12 +8,14 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from backend.api.routes.agent import router as agent_router
 from backend.api.routes.data import router as data_router
 from backend.api.routes.health import router as health_router
 from backend.api.routes.paper_trading import router as paper_trading_router
 from backend.api.routes.research import router as research_router
 from backend.api.routes.scanner import router as scanner_router
 from backend.api.routes.strategies import router as strategies_router
+from backend.data.agent_runtime import AgentRuntime, AgentStore
 from backend.data.market_data_scheduler import MarketDataScheduler
 from backend.data.models import CandleInterval
 from backend.data.paper_trading import PaperTradingStore
@@ -34,6 +36,13 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     application.state.strategy_store = SQLiteStrategyStore(database_path)
     application.state.research_store = SQLiteResearchStore(database_path)
     application.state.paper_trading_store = PaperTradingStore(database_path)
+    application.state.agent_store = AgentStore(database_path)
+    application.state.agent_store.recover()
+    application.state.agent_runtime = AgentRuntime(
+        application.state.agent_store,
+        application.state.market_data_store,
+        application.state.research_store,
+    )
     application.state.market_data_scheduler = MarketDataScheduler(
         application.state.market_data_store, application.state.paper_trading_store
     )
@@ -104,6 +113,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await application.state.agent_runtime.shutdown()
         application.state.market_data_scheduler.stop()
         paper_task.cancel()
         await asyncio.gather(paper_task, return_exceptions=True)
@@ -120,3 +130,4 @@ app.include_router(scanner_router)
 app.include_router(strategies_router)
 app.include_router(research_router)
 app.include_router(paper_trading_router)
+app.include_router(agent_router)

@@ -298,7 +298,7 @@ def test_schema_v5_migration_and_rollback_preserve_existing_rows(stores):
         db.execute("DROP TABLE dataset_snapshots")
     migrated = SQLiteMarketDataStore(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
     assert migrated.get_candles(instrument_id, CandleInterval.DAILY)[0].close == 10
 
 
@@ -336,7 +336,7 @@ def test_v4_snapshot_metadata_repair_preserves_data_and_lists_snapshots(stores):
     migrated_market = SQLiteMarketDataStore(path)
     migrated_research = SQLiteResearchStore(path)
     with sqlite3.connect(path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
         assert db.execute("SELECT COUNT(*) FROM instruments").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM candles").fetchone()[0] == 1
         assert db.execute("SELECT COUNT(*) FROM import_runs").fetchone()[0] == 1

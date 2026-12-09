@@ -41,6 +41,23 @@ The orchestration keeps only training and selection slices in the candidate eval
 
 The current agent limits one candidate batch to twelve but does not correct statistically for searching many candidates or for repeated cycles across the same history. It explores parameter variations but does not measure local parameter-neighborhood sensitivity, and profit factor/win rate are recorded rather than used as ranking gates. Two selection windows and one final holdout reduce some selection risk but do not remove overfitting, survivorship bias, or source-data revisions. The user interface labels historical metrics as research evidence, not forecasts. The source universe and current instrument mappings are not point-in-time.
 
+### Persistent agent runtime
+
+The lifecycle API (`GET /agent`, `POST /agent/start`, `/agent/pause`,
+`/agent/resume`, and `/agent/stop`) controls a separate local monitoring worker.
+It inspects stored market-data coverage and recent research records, records
+activity, and sleeps until signalled or its low-frequency idle interval expires.
+Market-data imports signal the worker to inspect sooner. This runtime does not
+launch research cycles, admit candidates, or create paper sessions.
+
+Agent state, transition history, and worker ownership are stored in SQLite schema
+version 6. A database-wide owner record prevents another API process from
+starting a competing worker. Clean application shutdown stops the runtime. If a
+process crashes while active, the next startup changes the state to `paused` and
+records that an explicit resume is required; it never restarts the worker or
+creates paper orders implicitly. The status response includes `worker_alive` so
+persisted state is not presented as proof that a worker is running.
+
 The engine evaluates conditions after each daily close and fills resulting market orders at the next observed candle open, with configured adverse slippage and fees. It does not synthesize missing sessions, pyramid, reverse, or force-close at the end of the snapshot. Open positions are marked to the final close and remain separate from completed trade metrics. Unadjusted OHLC is the execution-oriented mode; adjusted OHLC simulations are explicitly labelled as research prices. The initial benchmark buys at the first open and values a round-trip liquidation at the final close using the same cost settings. Session completeness remains uncertain without exchange calendars.
 
 ## Future Global Intelligence provenance
@@ -58,7 +75,7 @@ A historical experiment must only include versions whose `first_observed_at` is 
 
 ## Migration and operation
 
-SQLite schema version 5 persists research-run results and repairs missing snapshot summary columns from integrity-verified manifests while preserving market-data and research rows. Migrations are transactional and can be retried if an upgrade fails. Tests use temporary databases and provider fixtures only. Back up the local database before upgrades; snapshots increase local database storage in exchange for reproducibility.
+SQLite schema version 6 persists research-run results, repairs missing snapshot summary columns from integrity-verified manifests, and adds durable autonomous-agent state and worker-ownership tables while preserving existing market-data and research rows. Migrations are transactional and can be retried if an upgrade fails. Tests use temporary databases and provider fixtures only. Back up the local database before upgrades; snapshots increase local database storage in exchange for reproducibility.
 
 ## Next research milestone
 

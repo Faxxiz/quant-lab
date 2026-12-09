@@ -92,6 +92,12 @@ async def start_session(
         raise HTTPException(422, "Candidate requires one daily instrument dataset")
     instrument_id = snapshot.manifest.instrument_ids[0]
     basis = snapshot.manifest.price_basis
+    if basis.value != "unadjusted":
+        raise HTTPException(
+            422,
+            "Paper trading requires an unadjusted-price research dataset; adjusted "
+            "history cannot be mixed with execution-oriented prices.",
+        )
     instrument = market.get_instrument(instrument_id)
     if instrument is None or not instrument.currency:
         raise HTTPException(422, "Candidate instrument currency is unavailable")

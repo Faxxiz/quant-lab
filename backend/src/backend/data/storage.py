@@ -114,7 +114,13 @@ class SQLiteMarketDataStore:
                 connection.execute("PRAGMA user_version = 5")
                 connection.commit()
                 current_version = 5
-            if current_version != 5:
+            if current_version == 5:
+                connection.execute("BEGIN IMMEDIATE")
+                SQLiteMarketDataStore._create_agent_runtime_schema(connection)
+                connection.execute("PRAGMA user_version = 6")
+                connection.commit()
+                current_version = 6
+            if current_version != 6:
                 raise RuntimeError(f"Unsupported market data schema version: {version}")
             connection.execute("PRAGMA foreign_keys = ON")
             violations = connection.execute("PRAGMA foreign_key_check").fetchall()
@@ -266,6 +272,29 @@ class SQLiteMarketDataStore:
         connection.execute(
             "CREATE INDEX ix_research_runs_created ON research_runs(created_at DESC)"
         )
+
+    @staticmethod
+    def _create_agent_runtime_schema(connection: sqlite3.Connection) -> None:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS autonomous_agent_state (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                state_json TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS autonomous_agent_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                state TEXT NOT NULL, operation TEXT NOT NULL,
+                detail TEXT NOT NULL, created_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS autonomous_agent_worker (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                owner TEXT NOT NULL, pid INTEGER NOT NULL, host TEXT NOT NULL,
+                started_at TEXT NOT NULL
+            )
+        """)
 
     @staticmethod
     def _migrate_research_snapshot_metadata(

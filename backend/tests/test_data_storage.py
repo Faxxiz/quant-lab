@@ -487,8 +487,19 @@ def test_empty_database_gets_versioned_schema_and_migration_is_idempotent(
     second = SQLiteMarketDataStore(path)
     assert first_id == second.list_instruments()[0].instrument_id
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        agent_tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        assert {
+            "autonomous_agent_state",
+            "autonomous_agent_events",
+            "autonomous_agent_worker",
+        } <= agent_tables
 
 
 def test_migration_preserves_legacy_imports_and_unknown_candle_lineage(

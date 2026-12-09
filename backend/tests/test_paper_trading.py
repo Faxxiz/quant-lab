@@ -240,16 +240,17 @@ def test_session_admission_rejects_candidate_without_validation():
 
 
 @pytest.mark.parametrize(
-    "asset_type,exchange,currency,admitted",
+    "asset_type,exchange,currency,price_basis,admitted",
     [
-        ("stock", "NYQ", "USD", True),
-        ("crypto", "CCC", "USD", False),
-        ("stock", None, "USD", False),
-        ("etf", "LSE", "GBP", False),
+        ("stock", "NYQ", "USD", PriceBasis.UNADJUSTED, True),
+        ("crypto", "CCC", "USD", PriceBasis.UNADJUSTED, False),
+        ("stock", None, "USD", PriceBasis.UNADJUSTED, False),
+        ("etf", "LSE", "GBP", PriceBasis.UNADJUSTED, False),
+        ("stock", "NYQ", "USD", PriceBasis.ADJUSTED, False),
     ],
 )
 def test_session_admission_checks_universe_and_freezes_revision(
-    tmp_path, asset_type, exchange, currency, admitted
+    tmp_path, asset_type, exchange, currency, price_basis, admitted
 ):
     strategy_definition = definition()
     candidate = {
@@ -270,7 +271,7 @@ def test_session_admission_checks_universe_and_freezes_revision(
         manifest=SimpleNamespace(
             interval=CandleInterval.DAILY,
             instrument_ids=[1],
-            price_basis=PriceBasis.UNADJUSTED,
+            price_basis=price_basis,
         )
     )
     record = SimpleNamespace(definition=strategy_definition)
@@ -314,6 +315,9 @@ def test_session_admission_checks_universe_and_freezes_revision(
         assert captured["args"][2] == strategy_definition
         assert captured["args"][6:8] == (2, 1)
     else:
-        with pytest.raises(HTTPException, match="not eligible"):
+        expected = (
+            "unadjusted-price" if price_basis == PriceBasis.ADJUSTED else "not eligible"
+        )
+        with pytest.raises(HTTPException, match=expected):
             asyncio.run(invoke())
         assert "args" not in captured

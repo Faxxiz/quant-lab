@@ -100,6 +100,7 @@ async def get_provider() -> MarketDataProvider:
 @router.post("/import", response_model=ImportResponse)
 async def import_history(
     request: ImportRequest,
+    app_request: Request,
     store: Annotated[SQLiteMarketDataStore, Depends(get_store)],
     provider: Annotated[MarketDataProvider, Depends(get_provider)],
 ) -> ImportResponse:
@@ -123,6 +124,9 @@ async def import_history(
     except (RuntimeError, ValueError) as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     try:
+        runtime = getattr(app_request.app.state, "agent_runtime", None)
+        if runtime is not None:
+            await runtime.notify()
         return imported
     except InstrumentIdentityError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
